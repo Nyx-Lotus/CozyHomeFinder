@@ -1,9 +1,10 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the plugin and attach latest.zip to a GitHub release.
+# Every push to main builds the plugin. When the <Version> in CozyHomeFinder.csproj has no release yet,
+# it creates release v<Version> with latest.zip attached. To release, bump the version and push.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -29,8 +30,24 @@ jobs:
       - name: Build
         run: dotnet build CozyHomeFinder/CozyHomeFinder.csproj -c Release
 
+      - name: Check whether this version is released
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -oP '(?<=<Version>)[^<]+' CozyHomeFinder/CozyHomeFinder.csproj)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: steps.version.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: CozyHomeFinder ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: CozyHomeFinder/bin/Release/CozyHomeFinder/latest.zip
