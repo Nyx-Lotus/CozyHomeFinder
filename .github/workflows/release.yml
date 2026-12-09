@@ -51,3 +51,25 @@ jobs:
           name: CozyHomeFinder ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: CozyHomeFinder/bin/Release/CozyHomeFinder/latest.zip
+
+      # repo.json is this plugin's entry for a Dalamud feed. cozyatelier.moe's feed reads it from the latest
+      # release, so releasing here is all it takes to update the feed.
+      - name: Attach the feed entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time
+          tag = os.environ["TAG"]
+          entry = json.load(open("CozyHomeFinder/bin/Release/CozyHomeFinder/CozyHomeFinder.json"))
+          url = f"https://github.com/Nyx-Lotus/CozyHomeFinder/releases/download/{tag}/latest.zip"
+          entry.update({
+              "DownloadLinkInstall": url,
+              "DownloadLinkUpdate": url,
+              "DownloadLinkTesting": url,
+              "LastUpdate": int(time.time()),
+          })
+          json.dump([entry], open("repo.json", "w"), indent=2)
+          PY
+          gh release upload "$TAG" repo.json --clobber
