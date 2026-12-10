@@ -13,16 +13,45 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(Plugin plugin) : base("CozyHomeFinder settings###CozyHomeFinderSettings")
     {
         this.plugin = plugin;
-        Size = new Vector2(560, 320);
+        Size = new Vector2(580, 440);
         SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    public override void PreDraw() => Theme.PushStyle(fullBleed: false);
+    public override void PostDraw() => Theme.PopStyle();
+
+    private static void Heading(string text)
+    {
+        var size = Theme.TextAt(Theme.Heading, ImGui.GetCursorScreenPos(), Theme.Text, text);
+        ImGui.Dummy(size);
     }
 
     public override void Draw()
     {
+        using var font = Theme.Body.Push();
         var config = plugin.Config;
         var example = new OpenPlot { DistrictId = 339, WardNumber = 18, PlotNumber = 27, Size = 1 };
 
-        ImGui.TextUnformatted("Go button");
+        Heading("Lottery period indicator");
+        if (Theme.Tab("Seal", config.PhaseStyle == PhaseStyle.Seal, "style-seal")) { config.PhaseStyle = PhaseStyle.Seal; config.Save(); }
+        ImGui.SameLine(0, 18 * Theme.S);
+        if (Theme.Tab("Cycle bar", config.PhaseStyle == PhaseStyle.CycleBar, "style-bar")) { config.PhaseStyle = PhaseStyle.CycleBar; config.Save(); }
+        ImGui.TextColored(Dim, config.PhaseStyle == PhaseStyle.Seal
+            ? "A seal whose ring drains as the bidding or claiming period runs out."
+            : "The whole 9-day cycle as a bar, with a marker for now.");
+
+        var motion = config.Animations;
+        if (ImGui.Checkbox("Animations", ref motion))
+        {
+            config.Animations = motion;
+            Theme.Motion = motion;
+            config.Save();
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        Heading("Go button");
         ImGui.TextWrapped("By default, Go takes you to the plot with Lifestream. Nothing is posted to chat.");
         ImGui.TextColored(Dim, $"Example: {plugin.LifestreamLine(example)}");
 

@@ -2,6 +2,8 @@ using Dalamud.Configuration;
 
 namespace CozyHomeFinder;
 
+public enum PhaseStyle { Seal, CycleBar }
+
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
@@ -26,6 +28,12 @@ public sealed class Configuration : IPluginConfiguration
     public bool OnlyBiddableNow { get; set; } = true;
 
     public bool ShowMap { get; set; } = true;
+
+    /// <summary>How the header shows the lottery period: the seal (A) or the cycle bar (B).</summary>
+    public PhaseStyle PhaseStyle { get; set; } = PhaseStyle.Seal;
+
+    /// <summary>Ink-in rules, the Go stamp and the indicator fill-in. Off draws everything still.</summary>
+    public bool Animations { get; set; } = true;
     public float MapWidth { get; set; } = 380f;
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
