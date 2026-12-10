@@ -24,6 +24,7 @@ public sealed class Plugin : IDalamudPlugin
     public Configuration Config { get; }
     public PaissaClient Paissa { get; } = new();
     public WindowSystem Windows { get; } = new("CozyHomeFinder");
+    public GroupTravel Group { get; }
     private readonly MainWindow mainWindow;
     private readonly SettingsWindow settingsWindow;
     private uint trackedWorld = uint.MaxValue;
@@ -32,6 +33,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Theme.LoadFonts();
+        Group = new GroupTravel(this);
         mainWindow = new MainWindow(this);
         settingsWindow = new SettingsWindow(this);
         Windows.AddWindow(mainWindow);
@@ -76,16 +78,13 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The Lifestream command that takes you alone to a plot.</summary>
     public string LifestreamLine(OpenPlot plot) => Fill("/li {world} {district} {ward} {plot}", plot);
 
-    private bool UsePuppet => Config.GoMode == GoMode.PuppetMaster && !string.IsNullOrWhiteSpace(Config.PuppetTrigger);
-
-    /// <summary>The Puppet Master line for a plot: channel, trigger word, then the Lifestream command in parentheses.</summary>
-    public string PuppetLine(OpenPlot plot) =>
-        $"{Config.PuppetChannel} {Config.PuppetTrigger.Trim()} ({LifestreamLine(plot).TrimStart('/')})";
-
     /// <summary>What Go will do for a plot, for tooltips.</summary>
-    public string DescribeGo(OpenPlot plot) => UsePuppet
-        ? $"Posts a Puppet Master trigger, so everyone listening travels there:\n{PuppetLine(plot)}"
+    public string DescribeGo(OpenPlot plot) => Config.GroupTravel
+        ? $"Takes you there with Lifestream and posts it in {ChannelName(Config.GroupChannel)} for group travel"
         : $"Takes you there with Lifestream ({LifestreamLine(plot)})";
+
+    public static string ChannelName(string command) =>
+        GroupTravel.Channels.FirstOrDefault(c => c.Command == command).Name ?? command;
 
     public string Fill(string template, OpenPlot plot)
     {
@@ -100,23 +99,19 @@ public sealed class Plugin : IDalamudPlugin
 
     public void SendGo(OpenPlot plot)
     {
-        if (UsePuppet)
-        {
-            var line = PuppetLine(plot);
-            Framework.RunOnFrameworkThread(() =>
-            {
-                var error = ChatSender.Send(line);
-                if (error != null) Chat.PrintError($"[CozyHomeFinder] Didn't send \"{line}\": {error}");
-            });
-            return;
-        }
-
-        // Lifestream's own command, run directly: it never reaches chat, and only you move.
+        // Lifestream's own command, run directly: it never reaches chat.
         var command = LifestreamLine(plot);
+        var share = Config.GroupTravel ? Group.ShareLine(plot) : null;
         Framework.RunOnFrameworkThread(() =>
         {
             if (!Commands.ProcessCommand(command))
+            {
                 Chat.PrintError("[CozyHomeFinder] Couldn't travel: Lifestream isn't installed or isn't loaded.");
+                return;
+            }
+            if (share == null) return;
+            var error = ChatSender.Send(share);
+            if (error != null) Chat.PrintError($"[CozyHomeFinder] Couldn't post the plot for group travel: {error}");
         });
     }
 
@@ -130,6 +125,7 @@ public sealed class Plugin : IDalamudPlugin
         Commands.RemoveHandler(ShortCommand);
         Windows.RemoveAllWindows();
         mainWindow.Dispose();
+        Group.Dispose();
         Paissa.Dispose();
         Theme.DisposeFonts();
     }

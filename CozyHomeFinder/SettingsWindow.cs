@@ -1,5 +1,6 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 
 namespace CozyHomeFinder;
@@ -19,12 +20,6 @@ public sealed class SettingsWindow : Window
     public override void PostDraw() => Theme.PopStyle();
 
     private static float S => Theme.S;
-
-    private static readonly (string Command, string Name)[] Channels =
-        new[] { ("/p", "Party"), ("/fc", "Free Company") }
-        .Concat(Enumerable.Range(1, 8).Select(i => ($"/cwl{i}", $"Cross-world Linkshell {i}")))
-        .Concat(Enumerable.Range(1, 8).Select(i => ($"/l{i}", $"Linkshell {i}")))
-        .ToArray();
     private static float Width => 600f * S;
 
     private static void Heading(string text)
@@ -57,53 +52,39 @@ public sealed class SettingsWindow : Window
 
         // ── Go ──
         Heading("Go button");
-        if (Theme.Tab("Just me", config.GoMode == GoMode.JustMe, "go-me")) { config.GoMode = GoMode.JustMe; config.Save(); }
-        ImGui.SameLine(0, 18 * S);
-        if (Theme.Tab("Everyone with Puppet Master", config.GoMode == GoMode.PuppetMaster, "go-pm")) { config.GoMode = GoMode.PuppetMaster; config.Save(); }
+        Note("Go takes you to the plot with Lifestream.");
+        Note(plugin.LifestreamLine(example), Theme.Faint);
+        ImGui.Dummy(new Vector2(1, 4 * S));
 
-        if (config.GoMode == GoMode.JustMe)
+        var group = config.GroupTravel;
+        if (ImGui.Checkbox("Group travel", ref group))
         {
-            Note("Go takes you to the plot with Lifestream. Nothing is posted to chat.");
-            Note(plugin.LifestreamLine(example), Theme.Faint);
+            config.GroupTravel = group;
+            config.Save();
         }
-        else
+        Note("When on, Go also posts the plot in the channel below, and anyone with CozyHomeFinder and group travel on who sees it " +
+             "in that channel travels there too. When someone else posts one there, it takes you.");
+
+        using (ImRaii.Disabled(!config.GroupTravel))
         {
-            Note("Go posts a Puppet Master trigger in a chat channel. Everyone whose Puppet Master listens for that word in that channel " +
-                 "travels to the plot with Lifestream. To go along yourself, your own Puppet Master has to react to your messages too.");
-            ImGui.Dummy(new Vector2(1, 4 * S));
-
-            ImGui.AlignTextToFramePadding();
-            ImGui.TextUnformatted("Trigger word");
-            ImGui.SameLine(130 * S);
-            var trigger = config.PuppetTrigger;
-            ImGui.SetNextItemWidth(220 * S);
-            if (ImGui.InputTextWithHint("##trigger", "the word Puppet Master listens for", ref trigger, 64))
-            {
-                config.PuppetTrigger = trigger.Replace("(", "").Replace(")", "");
-                config.Save();
-            }
-
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted("Channel");
-            ImGui.SameLine(130 * S);
-            var index = Math.Max(0, Array.FindIndex(Channels, c => c.Command == config.PuppetChannel));
-            ImGui.SetNextItemWidth(220 * S);
-            if (ImGui.BeginCombo("##channel", Channels[index].Name))
+            ImGui.SameLine(110 * S);
+            var index = Math.Max(0, Array.FindIndex(GroupTravel.Channels, c => c.Command == config.GroupChannel));
+            ImGui.SetNextItemWidth(260 * S);
+            if (ImGui.BeginCombo("##channel", GroupTravel.Channels[index].Name))
             {
-                foreach (var (command, name) in Channels)
-                    if (ImGui.Selectable(name, command == config.PuppetChannel))
+                foreach (var (command, name) in GroupTravel.Channels)
+                    if (ImGui.Selectable(name, command == config.GroupChannel))
                     {
-                        config.PuppetChannel = command;
+                        config.GroupChannel = command;
                         config.Save();
                     }
                 ImGui.EndCombo();
             }
-
-            if (string.IsNullOrWhiteSpace(config.PuppetTrigger))
-                Note("Add the trigger word first. Until then, Go still takes just you.", Theme.Warn);
-            else
-                Note($"Go will post: {plugin.PuppetLine(example)}", Theme.Numeral);
         }
+        if (config.GroupTravel)
+            Note($"Go will post: {plugin.Group.ShareLine(example)}", Theme.Numeral);
 
         Gap();
 

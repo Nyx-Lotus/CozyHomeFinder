@@ -4,21 +4,19 @@ namespace CozyHomeFinder;
 
 public enum PhaseStyle { Seal, CycleBar }
 
-public enum GoMode { JustMe, PuppetMaster }
-
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
 
-    /// <summary>What Go does: travel only you with Lifestream, or post a Puppet Master trigger so everyone listening travels.</summary>
-    public GoMode GoMode { get; set; } = GoMode.JustMe;
+    /// <summary>
+    /// Group travel: Go also posts the plot in <see cref="GroupChannel"/>, and plots others post there send you too.
+    /// Off by default.
+    /// </summary>
+    public bool GroupTravel { get; set; }
 
-    /// <summary>Puppet Master trigger word, as set up in Puppet Master on the clients that should follow.</summary>
-    public string PuppetTrigger { get; set; } = "";
-
-    /// <summary>Chat channel command the trigger is posted in, e.g. /p or /cwl1.</summary>
-    public string PuppetChannel { get; set; } = "/p";
+    /// <summary>Chat channel for group travel, as its command: /p, /fc, /cwl1-8 or /l1-8.</summary>
+    public string GroupChannel { get; set; } = "/p";
 
     // Filters, remembered between sessions.
     public HashSet<int> HiddenDistricts { get; set; } = new();
