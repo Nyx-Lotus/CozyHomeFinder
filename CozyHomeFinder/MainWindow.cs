@@ -330,7 +330,7 @@ public sealed class MainWindow : Window, IDisposable
     private void DrawFilters()
     {
         var changed = false;
-        var gap = 18f * S;
+        var gap = 12f * S;
         var first = true;
 
         bool Tab(string text, bool on, string id)
@@ -344,13 +344,13 @@ public sealed class MainWindow : Window, IDisposable
         {
             Theme.Flow(1, gap, first);
             var p = ImGui.GetCursorScreenPos();
-            var h = Theme.Measure(Theme.Body, "A").Y;
+            var h = Theme.Measure(Theme.TabFont, "A").Y;
             ImGui.GetWindowDrawList().AddLine(p + new Vector2(0, 3 * S), p + new Vector2(0, h), Theme.U(Theme.Rule), S);
             ImGui.Dummy(new Vector2(1, h));
         }
 
         var allOn = Config.HiddenDistricts.Count == 0;
-        if (Tab("All districts", allOn, "tab-all")) { Config.HiddenDistricts.Clear(); changed = true; }
+        if (Tab("All", allOn, "tab-all")) { Config.HiddenDistricts.Clear(); changed = true; }
         foreach (var d in HousingData.Districts)
         {
             var on = !allOn && !Config.HiddenDistricts.Contains(d.TerritoryId);
@@ -366,9 +366,12 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         Divider();
-        if (Tab("Small", Config.ShowSmall, "sz-s")) { Config.ShowSmall = !Config.ShowSmall; changed = true; }
-        if (Tab("Medium", Config.ShowMedium, "sz-m")) { Config.ShowMedium = !Config.ShowMedium; changed = true; }
-        if (Tab("Large", Config.ShowLarge, "sz-l")) { Config.ShowLarge = !Config.ShowLarge; changed = true; }
+        if (Tab("S", Config.ShowSmall, "sz-s")) { Config.ShowSmall = !Config.ShowSmall; changed = true; }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Small plots");
+        if (Tab("M", Config.ShowMedium, "sz-m")) { Config.ShowMedium = !Config.ShowMedium; changed = true; }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Medium plots");
+        if (Tab("L", Config.ShowLarge, "sz-l")) { Config.ShowLarge = !Config.ShowLarge; changed = true; }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Large plots");
 
         Divider();
         if (Tab("Private", Config.ShowPrivate, "who-p")) { Config.ShowPrivate = !Config.ShowPrivate; changed = true; }

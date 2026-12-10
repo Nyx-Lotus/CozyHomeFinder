@@ -32,12 +32,10 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>How the header shows the lottery period: the seal (A) or the cycle bar (B).</summary>
     public PhaseStyle PhaseStyle { get; set; } = PhaseStyle.Seal;
 
-    /// <summary>Ink-in rules, the Go stamp and the indicator fill-in. Off draws everything still.</summary>
-    public bool Animations { get; set; } = true;
     /// <summary>Width of the map card, in unscaled pixels. Dragging the handle between the cards changes it.</summary>
-    public float MapWidth { get; set; } = 400f;
+    public float MapWidth { get; set; } = 380f;
 
-    public bool MapOnLeft { get; set; }
+    public bool MapOnLeft { get; set; } = true;
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

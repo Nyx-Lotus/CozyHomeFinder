@@ -57,7 +57,8 @@ public static class Theme
     public static IFontHandle Body { get; private set; } = null!;      // Medium 15: everything else
     public static IFontHandle Numerals { get; private set; } = null!;  // Bold 18: ward and plot numbers
     public static IFontHandle Label { get; private set; } = null!;     // Bold 12: tracked uppercase labels
-    public static IFontHandle Button { get; private set; } = null!;    // Bold 14: Go and pill buttons
+    public static IFontHandle Button { get; private set; } = null!;    // Bold 17: Go and pill buttons
+    public static IFontHandle TabFont { get; private set; } = null!;   // Medium 17: filter tabs
     private static readonly List<IFontHandle> Handles = new();
 
     public static void LoadFonts()
@@ -69,6 +70,7 @@ public static class Theme
         Numerals = MakeFont("ZenMaruGothic-Bold", 22);
         Label = MakeFont("ZenMaruGothic-Bold", 13);
         Button = MakeFont("ZenMaruGothic-Bold", 17);
+        TabFont = MakeFont("ZenMaruGothic-Medium", 17);
     }
 
     public static void DisposeFonts()
@@ -163,13 +165,11 @@ public static class Theme
     public static void EndCard() => ImGui.EndChild();
 
     // ── motion ──
-    public static bool Motion { get; set; } = true;
     public static float Now => (float)ImGui.GetTime();
 
-    /// <summary>0→1 over <paramref name="duration"/> seconds after <paramref name="start"/>, eased out. 1 when motion is off.</summary>
+    /// <summary>0→1 over <paramref name="duration"/> seconds after <paramref name="start"/>, eased out.</summary>
     public static float Progress(float start, float duration, float delay = 0f)
     {
-        if (!Motion) return 1f;
         var t = Math.Clamp((Now - start - delay) / duration, 0f, 1f);
         return 1f - MathF.Pow(1f - t, 3f);
     }
@@ -248,12 +248,12 @@ public static class Theme
         var d = ImGui.GetWindowDrawList();
         var center = pos + size / 2f;
         var stamp = Stamps.TryGetValue(id, out var at) ? Now - at : 99f;
-        var dip = Motion && stamp < 0.18f ? 1f - 0.06f * MathF.Sin(stamp / 0.18f * MathF.PI) : 1f;
+        var dip = stamp < 0.18f ? 1f - 0.06f * MathF.Sin(stamp / 0.18f * MathF.PI) : 1f;
         var half = size / 2f * dip;
         var fill = held ? AccentPressed : hovered ? AccentHover : Accent;
         d.AddRectFilled(center - half, center + half, U(fill), half.Y);
 
-        if (Motion && stamp < 0.55f)
+        if (stamp < 0.55f)
         {
             var k = stamp / 0.55f;
             var grow = 1f + 0.5f * (1f - MathF.Pow(1f - k, 3f));
@@ -281,17 +281,17 @@ public static class Theme
         if (ImGui.GetCursorScreenPos().X + width > right) ImGui.NewLine();
     }
 
-    public static float TabWidth(string text) => Measure(Body, text).X;
+    public static float TabWidth(string text) => Measure(TabFont, text).X;
 
     /// <summary>Text toggle with an underline when on, like a ledger tab.</summary>
     public static bool Tab(string text, bool on, string id)
     {
         var pos = ImGui.GetCursorScreenPos();
-        var size = Measure(Body, text);
+        var size = Measure(TabFont, text);
         var hit = size + new Vector2(0, 6 * S);
         var clicked = ImGui.InvisibleButton(id, hit);
         var hovered = ImGui.IsItemHovered();
-        TextAt(Body, pos, on ? Text : hovered ? Numeral : Muted, text);
+        TextAt(TabFont, pos, on ? Text : hovered ? Numeral : Muted, text);
         if (on)
             ImGui.GetWindowDrawList().AddLine(pos + new Vector2(0, size.Y + 3 * S), pos + new Vector2(size.X, size.Y + 3 * S), U(Accent), 2f * S);
         if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);

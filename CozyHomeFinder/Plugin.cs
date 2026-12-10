@@ -32,7 +32,6 @@ public sealed class Plugin : IDalamudPlugin
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Theme.LoadFonts();
-        Theme.Motion = Config.Animations;
         mainWindow = new MainWindow(this);
         settingsWindow = new SettingsWindow(this);
         Windows.AddWindow(mainWindow);
