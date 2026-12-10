@@ -7,7 +7,7 @@ A Dalamud plugin for scouting open housing plots on your character's home world 
 - A ward map beside the list shows the selected plot's ward (or subdivision) with its open plots pinned by size. Click a pin to select it.
 - The header shows whether the lottery is in its bidding (entry) or claiming (results) period, and how long is left.
 - **Go** takes you to the plot with [Lifestream](https://github.com/NightmareXIV/Lifestream).
-- **Group travel** (off by default): Go also posts the plot in a channel you pick, such as `/p [CozyHomeFinder] Heading to Balmung, Mist ward 19 plot 28 (Medium)`. Anyone with CozyHomeFinder and group travel on who sees that line in that channel travels there too. Players without the plugin just see the address.
+- **Group travel** (off by default): Go also posts the plot in a channel you pick, such as `/p [CozyHomeFinder] Heading to Balmung, Empyreum ward 5 plot 12 (Small)`. Anyone with CozyHomeFinder and group travel on who sees that line in that channel travels there too. Players without the plugin just see the address.
 
 Commands: `/homefinder` (or `/chf`) opens the window, `/homefinder settings` opens settings.
 

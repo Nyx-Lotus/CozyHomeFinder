@@ -48,7 +48,7 @@ public sealed class SettingsWindow : Window
         using var font = Theme.Body.Push();
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Width);
         var config = plugin.Config;
-        var example = new OpenPlot { DistrictId = 339, WardNumber = 18, PlotNumber = 27, Size = 1 };
+        var example = new OpenPlot { DistrictId = 979, WardNumber = 4, PlotNumber = 11, Size = 0 };
 
         // ── Go ──
         Heading("Go button");
