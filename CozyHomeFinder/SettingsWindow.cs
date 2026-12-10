@@ -13,7 +13,7 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(Plugin plugin) : base("CozyHomeFinder settings###CozyHomeFinderSettings")
     {
         this.plugin = plugin;
-        Size = new Vector2(580, 440);
+        Size = new Vector2(640, 560);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
@@ -40,6 +40,14 @@ public sealed class SettingsWindow : Window
             ? "A seal whose ring drains as the bidding or claiming period runs out."
             : "The whole 9-day cycle as a bar, with a marker for now.");
 
+        ImGui.Spacing();
+        Heading("Ward map");
+        if (Theme.Tab("On the right", !config.MapOnLeft, "map-right")) { config.MapOnLeft = false; config.Save(); }
+        ImGui.SameLine(0, 18 * Theme.S);
+        if (Theme.Tab("On the left", config.MapOnLeft, "map-left")) { config.MapOnLeft = true; config.Save(); }
+        ImGui.TextColored(Dim, "Drag the handle between the list and the map to resize it.");
+
+        ImGui.Spacing();
         var motion = config.Animations;
         if (ImGui.Checkbox("Animations", ref motion))
         {

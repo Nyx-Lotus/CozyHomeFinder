@@ -38,8 +38,8 @@ public sealed class MainWindow : Window, IDisposable
         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.plugin = plugin;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(880, 520), MaximumSize = new Vector2(4000, 4000) };
-        Size = new Vector2(1100, 680);
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(900, 560), MaximumSize = new Vector2(4000, 4000) };
+        Size = new Vector2(1200, 760);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
@@ -62,27 +62,79 @@ public sealed class MainWindow : Window, IDisposable
 
         var winPos = ImGui.GetWindowPos();
         var winSize = ImGui.GetWindowSize();
-        var pad = 24f * S;
-        var headerH = 88f * S;
+        var pad = 22f * S;
+        var headerH = 96f * S;
         DrawHeader(paissa, winPos, winSize, headerH, pad);
 
-        var bodyTop = winPos.Y + headerH + 16 * S;
-        var bodyBottom = winPos.Y + winSize.Y - 18 * S;
-        var avail = winSize.X - pad * 2;
+        var bodyPos = winPos + new Vector2(pad, headerH + 18 * S);
+        var body = new Vector2(winSize.X - pad * 2, winSize.Y - headerH - 18 * S - pad);
+        if (body.X < 100 || body.Y < 100) return;
 
+        ImGui.SetCursorScreenPos(bodyPos);
         if (paissa.WorldId == 0)
         {
-            Theme.TextAt(Theme.Heading, new Vector2(winPos.X + pad, bodyTop + 10 * S), Theme.Muted, "Log in to see open plots on your character's home world.");
+            if (Theme.BeginCard("##empty", body))
+                CenteredMessage("Log in to see open plots on your character's home world.");
+            Theme.EndCard();
             return;
         }
 
-        var mapW = Config.ShowMap ? Math.Clamp(Config.MapWidth * S, 260 * S, avail * 0.45f) : 0f;
-        var gutter = Config.ShowMap ? 22f * S : 0f;
-        var listW = avail - mapW - gutter;
-        var listPos = new Vector2(winPos.X + pad, bodyTop);
+        if (!Config.ShowMap)
+        {
+            if (Theme.BeginCard("##list", body)) DrawList(paissa);
+            Theme.EndCard();
+            return;
+        }
 
-        DrawList(paissa, listPos, listW, bodyBottom);
-        if (Config.ShowMap) DrawMap(paissa, new Vector2(listPos.X + listW + gutter, bodyTop), mapW, bodyBottom);
+        var handleW = 16f * S;
+        var mapW = Math.Clamp(Config.MapWidth * S, 300 * S, Math.Max(300 * S, body.X * 0.55f));
+        var listW = body.X - mapW - handleW;
+
+        if (Config.MapOnLeft)
+        {
+            if (Theme.BeginCard("##map", new Vector2(mapW, body.Y))) DrawMap(paissa);
+            Theme.EndCard();
+            ImGui.SameLine(0, 0);
+            Handle(handleW, body.Y, +1);
+            ImGui.SameLine(0, 0);
+            if (Theme.BeginCard("##list", new Vector2(listW, body.Y))) DrawList(paissa);
+            Theme.EndCard();
+        }
+        else
+        {
+            if (Theme.BeginCard("##list", new Vector2(listW, body.Y))) DrawList(paissa);
+            Theme.EndCard();
+            ImGui.SameLine(0, 0);
+            Handle(handleW, body.Y, -1);
+            ImGui.SameLine(0, 0);
+            if (Theme.BeginCard("##map", new Vector2(mapW, body.Y))) DrawMap(paissa);
+            Theme.EndCard();
+        }
+    }
+
+    /// <summary>The gap between the cards; drag it to resize the map. direction: +1 when the map is on the left.</summary>
+    private void Handle(float width, float height, int direction)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton("##split", new Vector2(width, height));
+        var hot = ImGui.IsItemHovered() || ImGui.IsItemActive();
+        if (hot) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEw);
+        if (ImGui.IsItemActive() && ImGui.GetIO().MouseDelta.X != 0)
+            Config.MapWidth = Math.Clamp(Config.MapWidth + direction * ImGui.GetIO().MouseDelta.X / S, 300f, 1200f);
+        if (ImGui.IsItemDeactivated()) Config.Save();
+
+        var d = ImGui.GetWindowDrawList();
+        var cx = pos.X + width / 2f;
+        var cy = pos.Y + height / 2f;
+        d.AddLine(new Vector2(cx, cy - 18 * S), new Vector2(cx, cy + 18 * S), Theme.U(hot ? Theme.Accent : Theme.Rule), 3f * S);
+    }
+
+    private static void CenteredMessage(string message)
+    {
+        var region = ImGui.GetContentRegionAvail();
+        var size = Theme.Measure(Theme.Heading, message);
+        var pos = ImGui.GetCursorScreenPos() + new Vector2(Math.Max(0, (region.X - size.X) / 2f), Math.Max(0, (region.Y - size.Y) / 2f));
+        Theme.TextAt(Theme.Heading, pos, Theme.Faint, message);
     }
 
     // ───────────────────────────── header ─────────────────────────────
@@ -95,7 +147,7 @@ public sealed class MainWindow : Window, IDisposable
         d.AddRectFilled(top, bottom, Theme.U(Theme.HeaderBg), 14f * S, ImDrawFlags.RoundCornersTop);
         d.AddLine(new Vector2(top.X, bottom.Y), bottom, Theme.U(Theme.Line), S);
 
-        var titlePos = winPos + new Vector2(pad, 16 * S);
+        var titlePos = winPos + new Vector2(pad, 20 * S);
         var titleSize = Theme.TextAt(Theme.Title, titlePos, Theme.Text, "CozyHomeFinder");
         var subY = titlePos.Y + titleSize.Y + 4 * S;
         var x = titlePos.X;
@@ -113,21 +165,21 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         // Icons on the right, then the lottery period to their left.
-        var iconY = winPos.Y + (headerH - 30 * S) / 2f;
-        var ix = winPos.X + winSize.X - pad - 30 * S;
+        var iconY = winPos.Y + (headerH - 34 * S) / 2f;
+        var ix = winPos.X + winSize.X - pad - 34 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         if (Theme.IconButton(FontAwesomeIcon.Times.ToIconString(), "close", "Close")) IsOpen = false;
-        ix -= 34 * S;
+        ix -= 40 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         if (Theme.IconButton(FontAwesomeIcon.Cog.ToIconString(), "settings", "Settings")) plugin.OpenSettings();
-        ix -= 34 * S;
+        ix -= 40 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         if (Theme.IconButton(FontAwesomeIcon.Map.ToIconString(), "map", Config.ShowMap ? "Hide the ward map" : "Show the ward map"))
         {
             Config.ShowMap = !Config.ShowMap;
             Config.Save();
         }
-        ix -= 34 * S;
+        ix -= 40 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         var canRefresh = paissa.WorldId != 0 && paissa.CanRefresh;
         if (Theme.IconButton(FontAwesomeIcon.SyncAlt.ToIconString(), "refresh",
@@ -149,17 +201,18 @@ public sealed class MainWindow : Window, IDisposable
 
     // ───────────────────────────── list ─────────────────────────────
 
-    private void DrawList(PaissaClient paissa, Vector2 pos, float width, float bottom)
+    private void DrawList(PaissaClient paissa)
     {
-        ImGui.SetCursorScreenPos(pos);
         DrawFilters();
+        ImGui.Dummy(new Vector2(1, 6 * S));
 
-        var headerY = ImGui.GetCursorScreenPos().Y + 6 * S;
-        var goW = 70f * S;
+        var pos = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var goW = 84f * S;
         var colW = width - goW;
         var totalWeight = Columns.Sum(c => c.Weight);
         var xs = new float[Columns.Length];
-        var cx = pos.X + 4 * S;
+        var cx = 6 * S;
         for (var i = 0; i < Columns.Length; i++) { xs[i] = cx; cx += colW * Columns[i].Weight / totalWeight; }
 
         for (var i = 0; i < Columns.Length; i++)
@@ -167,33 +220,31 @@ public sealed class MainWindow : Window, IDisposable
             var (col, name, _) = Columns[i];
             var label = sortColumn == col ? $"{name} {(sortAscending ? "↑" : "↓")}" : name;
             var lw = Theme.MeasureTracked(label);
-            ImGui.SetCursorScreenPos(new Vector2(xs[i], headerY));
-            if (ImGui.InvisibleButton($"sort{name}", new Vector2(Math.Max(lw, 10 * S), 16 * S)))
+            var at = new Vector2(pos.X + xs[i], pos.Y);
+            ImGui.SetCursorScreenPos(at);
+            if (ImGui.InvisibleButton($"sort{name}", new Vector2(Math.Max(lw, 10 * S), 18 * S)))
             {
                 if (sortColumn == col) sortAscending = !sortAscending;
                 else { sortColumn = col; sortAscending = true; }
             }
             var hovered = ImGui.IsItemHovered();
             if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            Theme.Tracked(new Vector2(xs[i], headerY), label, sortColumn == col ? Theme.Numeral : hovered ? Theme.Muted : Theme.Faint);
+            Theme.Tracked(at, label, sortColumn == col ? Theme.Numeral : hovered ? Theme.Muted : Theme.Faint);
         }
-        var ruleY = headerY + 22 * S;
+        var ruleY = pos.Y + 26 * S;
         Theme.InkRule(new Vector2(pos.X, ruleY), width, Theme.Rule, listInkedAt);
 
-        var rowsTop = ruleY + 6 * S;
-        ImGui.SetCursorScreenPos(new Vector2(pos.X, rowsTop));
+        ImGui.SetCursorScreenPos(new Vector2(pos.X, ruleY + 6 * S));
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-        if (ImGui.BeginChild("##rows", new Vector2(width, Math.Max(40 * S, bottom - rowsTop)), false))
+        if (ImGui.BeginChild("##rows", new Vector2(width, Math.Max(40 * S, ImGui.GetContentRegionAvail().Y)), false))
         {
             if (shown.Count == 0)
-            {
-                var msg = paissa.Snapshot.Count == 0 ? "No open plots loaded yet." : "No plots match these filters.";
-                Theme.TextAt(Theme.Heading, ImGui.GetCursorScreenPos() + new Vector2(4, 14) * S, Theme.Muted, msg);
-            }
+                CenteredMessage(paissa.Snapshot.Count == 0 ? "No open plots loaded yet." : "No plots match these filters.");
             else
             {
-                for (var i = 0; i < shown.Count; i++) DrawRow(shown[i], i, width, goW, xs, pos.X);
+                var rowsWidth = ImGui.GetContentRegionAvail().X;
+                for (var i = 0; i < shown.Count; i++) DrawRow(shown[i], i, rowsWidth, goW, xs);
                 ImGui.Dummy(new Vector2(1, 8 * S));
             }
         }
@@ -201,28 +252,36 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.PopStyleVar(2);
     }
 
-    private void DrawRow(OpenPlot plot, int index, float width, float goW, float[] xs, float listX)
+    private void DrawRow(OpenPlot plot, int index, float width, float goW, float[] xs)
     {
-        var rowH = 42f * S;
+        var rowH = 50f * S;
         var pos = ImGui.GetCursorScreenPos();
         var d = ImGui.GetWindowDrawList();
         var isSelected = selected == plot.Key;
         var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - goW, rowH));
         if (isSelected || hovered)
-            d.AddRectFilled(pos + new Vector2(0, 2 * S), pos + new Vector2(width, rowH - 2 * S), Theme.U(isSelected ? Theme.RowSelected : Theme.RowHover), 8f * S);
+            d.AddRectFilled(pos + new Vector2(0, 3 * S), pos + new Vector2(width, rowH - 3 * S), Theme.U(isSelected ? Theme.RowSelected : Theme.RowHover), 10f * S);
 
-        var dx = pos.X - listX; // the child starts where the list does
         float Center(IFontHandle f, string t) => pos.Y + (rowH - Theme.Measure(f, t).Y) / 2f;
         var district = HousingData.Get(plot.DistrictId)?.Name ?? plot.DistrictId.ToString();
         var ward = (plot.WardNumber + 1).ToString();
         var plotNo = (plot.PlotNumber + 1).ToString();
-        Theme.TextAt(Theme.Body, new Vector2(xs[0] + dx, Center(Theme.Body, district)), Theme.Text, district);
-        Theme.TextAt(Theme.Numerals, new Vector2(xs[1] + dx, Center(Theme.Numerals, ward)), Theme.Numeral, ward);
-        Theme.TextAt(Theme.Numerals, new Vector2(xs[2] + dx, Center(Theme.Numerals, plotNo)), Theme.Numeral, plotNo);
-        Theme.TextAt(Theme.Body, new Vector2(xs[3] + dx, Center(Theme.Body, "S")), Theme.SizeColor(plot.Size), HousingData.SizeName(plot.Size));
-        Theme.TextAt(Theme.Body, new Vector2(xs[4] + dx, Center(Theme.Body, "0")), Theme.Text, plot.Price.ToString("N0"));
-        Theme.TextAt(Theme.Body, new Vector2(xs[5] + dx, Center(Theme.Body, "W")), Theme.Muted, WhoText(plot));
-        Theme.TextAt(Theme.Body, new Vector2(xs[6] + dx, Center(Theme.Body, "0")), Theme.Text, plot.LottoEntries?.ToString() ?? (plot.IsLottery ? "?" : "-"));
+        // Clip each cell to its column so long text never runs into the next one.
+        void Cell(int i, IFontHandle f, Vector4 color, string text)
+        {
+            var left = pos.X + xs[i];
+            var right = i + 1 < xs.Length ? pos.X + xs[i + 1] - 8 * S : pos.X + width - goW;
+            d.PushClipRect(new Vector2(left, pos.Y), new Vector2(right, pos.Y + rowH), true);
+            Theme.TextAt(f, new Vector2(left, Center(f, text)), color, text);
+            d.PopClipRect();
+        }
+        Cell(0, Theme.Body, Theme.Text, district);
+        Cell(1, Theme.Numerals, Theme.Numeral, ward);
+        Cell(2, Theme.Numerals, Theme.Numeral, plotNo);
+        Cell(3, Theme.Body, Theme.SizeColor(plot.Size), HousingData.SizeName(plot.Size));
+        Cell(4, Theme.Body, Theme.Text, plot.Price.ToString("N0"));
+        Cell(5, Theme.Body, Theme.Muted, WhoText(plot));
+        Cell(6, Theme.Body, Theme.Text, plot.LottoEntries?.ToString() ?? (plot.IsLottery ? "?" : "-"));
 
         Theme.InkDashes(new Vector2(pos.X, pos.Y + rowH - 0.5f * S), width, Theme.Dash, listInkedAt, Math.Min(index, 20) * 0.035f);
 
@@ -234,7 +293,7 @@ public sealed class MainWindow : Window, IDisposable
             ImGui.SetTooltip(RowTooltip(plot));
         }
 
-        var pill = new Vector2(56, 28) * S;
+        var pill = new Vector2(68, 34) * S;
         ImGui.SetCursorScreenPos(pos + new Vector2(width - goW + (goW - pill.X) / 2f, (rowH - pill.Y) / 2f));
         if (Theme.Pill($"go{plot.Key}", "Go", pill))
         {
@@ -271,20 +330,34 @@ public sealed class MainWindow : Window, IDisposable
     private void DrawFilters()
     {
         var changed = false;
-        var gap = 16f * S;
+        var gap = 18f * S;
+        var first = true;
+
+        bool Tab(string text, bool on, string id)
+        {
+            Theme.Flow(Theme.TabWidth(text), gap, first);
+            first = false;
+            return Theme.Tab(text, on, id);
+        }
+
+        void Divider()
+        {
+            Theme.Flow(1, gap, first);
+            var p = ImGui.GetCursorScreenPos();
+            var h = Theme.Measure(Theme.Body, "A").Y;
+            ImGui.GetWindowDrawList().AddLine(p + new Vector2(0, 3 * S), p + new Vector2(0, h), Theme.U(Theme.Rule), S);
+            ImGui.Dummy(new Vector2(1, h));
+        }
+
         var allOn = Config.HiddenDistricts.Count == 0;
-        if (Theme.Tab("All districts", allOn, "tab-all")) { Config.HiddenDistricts.Clear(); changed = true; }
+        if (Tab("All districts", allOn, "tab-all")) { Config.HiddenDistricts.Clear(); changed = true; }
         foreach (var d in HousingData.Districts)
         {
-            ImGui.SameLine(0, gap);
             var on = !allOn && !Config.HiddenDistricts.Contains(d.TerritoryId);
-            if (Theme.Tab(d.Name.Replace("The ", ""), on, $"tab{d.TerritoryId}"))
+            if (Tab(d.Name.Replace("The ", ""), on, $"tab{d.TerritoryId}"))
             {
-                if (allOn)
-                {
-                    // From "all", picking a district shows just that one.
-                    Config.HiddenDistricts = HousingData.Districts.Where(x => x.TerritoryId != d.TerritoryId).Select(x => x.TerritoryId).ToHashSet();
-                }
+                // From "all", picking a district shows just that one.
+                if (allOn) Config.HiddenDistricts = HousingData.Districts.Where(x => x.TerritoryId != d.TerritoryId).Select(x => x.TerritoryId).ToHashSet();
                 else if (on) Config.HiddenDistricts.Add(d.TerritoryId);
                 else Config.HiddenDistricts.Remove(d.TerritoryId);
                 if (Config.HiddenDistricts.Count >= HousingData.Districts.Length) Config.HiddenDistricts.Clear();
@@ -292,35 +365,22 @@ public sealed class MainWindow : Window, IDisposable
             }
         }
 
-        // Second line: size, who can bid, and whether bidding is open.
-        if (Theme.Tab("Small", Config.ShowSmall, "sz-s")) { Config.ShowSmall = !Config.ShowSmall; changed = true; }
-        ImGui.SameLine(0, gap);
-        if (Theme.Tab("Medium", Config.ShowMedium, "sz-m")) { Config.ShowMedium = !Config.ShowMedium; changed = true; }
-        ImGui.SameLine(0, gap);
-        if (Theme.Tab("Large", Config.ShowLarge, "sz-l")) { Config.ShowLarge = !Config.ShowLarge; changed = true; }
+        Divider();
+        if (Tab("Small", Config.ShowSmall, "sz-s")) { Config.ShowSmall = !Config.ShowSmall; changed = true; }
+        if (Tab("Medium", Config.ShowMedium, "sz-m")) { Config.ShowMedium = !Config.ShowMedium; changed = true; }
+        if (Tab("Large", Config.ShowLarge, "sz-l")) { Config.ShowLarge = !Config.ShowLarge; changed = true; }
 
-        Divider(gap);
-        if (Theme.Tab("Private", Config.ShowPrivate, "who-p")) { Config.ShowPrivate = !Config.ShowPrivate; changed = true; }
+        Divider();
+        if (Tab("Private", Config.ShowPrivate, "who-p")) { Config.ShowPrivate = !Config.ShowPrivate; changed = true; }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Plots individuals can bid on");
-        ImGui.SameLine(0, gap);
-        if (Theme.Tab("FC", Config.ShowFc, "who-fc")) { Config.ShowFc = !Config.ShowFc; changed = true; }
+        if (Tab("FC", Config.ShowFc, "who-fc")) { Config.ShowFc = !Config.ShowFc; changed = true; }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Plots free companies can bid on");
 
-        Divider(gap);
-        if (Theme.Tab("Biddable now", Config.OnlyBiddableNow, "bid-now")) { Config.OnlyBiddableNow = !Config.OnlyBiddableNow; changed = true; }
+        Divider();
+        if (Tab("Biddable now", Config.OnlyBiddableNow, "bid-now")) { Config.OnlyBiddableNow = !Config.OnlyBiddableNow; changed = true; }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Hide plots in the results period or closed until the next entry period");
 
         if (changed) Config.Save();
-    }
-
-    private static void Divider(float gap)
-    {
-        ImGui.SameLine(0, gap);
-        var p = ImGui.GetCursorScreenPos();
-        var h = ImGui.GetTextLineHeight();
-        ImGui.GetWindowDrawList().AddLine(p + new Vector2(0, 2 * S), p + new Vector2(0, h), Theme.U(Theme.Rule), S);
-        ImGui.Dummy(new Vector2(1, h));
-        ImGui.SameLine(0, gap);
     }
 
     private int FilterHash() => HashCode.Combine(
@@ -370,55 +430,58 @@ public sealed class MainWindow : Window, IDisposable
 
     // ───────────────────────────── map ─────────────────────────────
 
-    private void DrawMap(PaissaClient paissa, Vector2 pos, float width, float bottom)
+    private void DrawMap(PaissaClient paissa)
     {
-        var d = ImGui.GetWindowDrawList();
         var plot = selected is { } key ? paissa.Snapshot.FirstOrDefault(p => p.Key == key) : null;
         if (plot == null)
         {
-            var msg = selected == null ? "Pick a plot to see its ward." : "That plot is no longer open.";
-            d.AddRect(pos, new Vector2(pos.X + width, pos.Y + width), Theme.U(Theme.Line), 6f * S, ImDrawFlags.None, S);
-            var ms = Theme.Measure(Theme.Heading, msg);
-            Theme.TextAt(Theme.Heading, pos + new Vector2((width - ms.X) / 2f, (width - ms.Y) / 2f), Theme.Faint, msg);
+            CenteredMessage(selected == null ? "Pick a plot to see its ward." : "That plot is no longer open.");
             return;
         }
 
+        var d = ImGui.GetWindowDrawList();
+        var pos = ImGui.GetCursorScreenPos();
+        var region = ImGui.GetContentRegionAvail();
         var pins = HousingData.GetPins(plot.DistrictId);
         var district = HousingData.Get(plot.DistrictId);
         var sub = plot.PlotNumber >= 30;
-        var inset = 10f * S;
-        var captionText = $"{district?.Name.Replace("The ", "")}, ward {plot.WardNumber + 1}{(sub ? " sub" : "")} · plot {plot.PlotNumber + 1}";
+        var inset = 12f * S;
+        var captionText = $"{district?.Name.Replace("The ", "")}, ward {plot.WardNumber + 1}{(sub ? " (subdivision)" : "")} · plot {plot.PlotNumber + 1}";
         var captionH = Theme.Measure(Theme.Heading, captionText).Y;
 
-        // Room left for details and the button decides how big the print can be.
-        var below = 110f * S;
-        var side = Math.Min(width - inset * 2, bottom - pos.Y - below - inset * 3 - captionH);
-        side = Math.Max(side, 120 * S);
+        // Details and the button sit at the bottom of the card; the print takes whatever is left above them.
+        var lineH = Theme.Measure(Theme.Body, "A").Y;
+        var buttonH = 44f * S;
+        var bottomH = lineH * 2 + 6 * S + 16 * S + buttonH;
+        var side = Math.Min(region.X - inset * 2, region.Y - bottomH - 18 * S - inset * 2 - 10 * S - captionH);
+        side = Math.Max(side, 100 * S);
         var paperW = side + inset * 2;
-        var paperH = inset + side + 8 * S + captionH + inset;
-        var paperPos = pos + new Vector2((width - paperW) / 2f, 0);
+        var paperH = inset + side + 10 * S + captionH + inset;
+        var paperPos = pos + new Vector2((region.X - paperW) / 2f, 0);
 
         // The print: a cream mat with a soft shadow under it.
         for (var i = 3; i >= 1; i--)
-            d.AddRectFilled(paperPos + new Vector2(0, 2 * i) * S, paperPos + new Vector2(paperW, paperH) + new Vector2(0, 2 * i) * S, Theme.U(new Vector4(0, 0, 0, 0.18f)), 5f * S);
-        d.AddRectFilled(paperPos, paperPos + new Vector2(paperW, paperH), Theme.U(Theme.Paper), 4f * S);
+            d.AddRectFilled(paperPos + new Vector2(0, 2 * i) * S, paperPos + new Vector2(paperW, paperH) + new Vector2(0, 2 * i) * S, Theme.U(new Vector4(0, 0, 0, 0.18f)), 6f * S);
+        d.AddRectFilled(paperPos, paperPos + new Vector2(paperW, paperH), Theme.U(Theme.Paper), 5f * S);
         var mapPos = paperPos + new Vector2(inset, inset);
         d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.Hex(0x3A2C1F)));
 
         if (pins.Length >= 60) DrawWard(paissa, plot, pins, mapPos, side);
         else Theme.TextAt(Theme.Body, mapPos + new Vector2(10, 10) * S, Theme.Warn, "No map data for this district.");
 
-        Theme.TextAt(Theme.Heading, new Vector2(mapPos.X + 2 * S, mapPos.Y + side + 8 * S), Theme.PaperInk, captionText);
+        d.PushClipRect(paperPos, paperPos + new Vector2(paperW, paperH), true);
+        Theme.TextAt(Theme.Heading, new Vector2(mapPos.X + 2 * S, mapPos.Y + side + 10 * S), Theme.PaperInk, captionText);
+        d.PopClipRect();
 
-        var y = paperPos.Y + paperH + 14 * S;
+        var y = pos.Y + region.Y - bottomH;
         var line1 = $"{HousingData.SizeName(plot.Size)} · {plot.Price:N0} gil · {WhoText(plot).ToLowerInvariant()}";
         var bids = plot.LottoEntries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : plot.IsLottery ? "bids unknown" : "first come";
         var line2 = $"{bids} · seen {Ago(plot.LastUpdatedTime)}";
-        y += Theme.TextAt(Theme.Body, new Vector2(pos.X, y), Theme.Muted, line1).Y + 2 * S;
-        y += Theme.TextAt(Theme.Body, new Vector2(pos.X, y), Theme.Muted, line2).Y + 12 * S;
+        Theme.TextAt(Theme.Body, new Vector2(pos.X, y), Theme.Text, line1);
+        Theme.TextAt(Theme.Body, new Vector2(pos.X, y + lineH + 6 * S), Theme.Muted, line2);
 
-        ImGui.SetCursorScreenPos(new Vector2(pos.X, y));
-        if (Theme.Pill("go-map", $"Go to plot {plot.PlotNumber + 1}", new Vector2(width, 40 * S))) plugin.SendGo(plot);
+        ImGui.SetCursorScreenPos(new Vector2(pos.X, pos.Y + region.Y - buttonH));
+        if (Theme.Pill("go-map", $"Go to plot {plot.PlotNumber + 1}", new Vector2(region.X, buttonH))) plugin.SendGo(plot);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
     }
 
@@ -455,7 +518,7 @@ public sealed class MainWindow : Window, IDisposable
             .ToDictionary(p => p.PlotNumber);
 
         var mouse = ImGui.GetMousePos();
-        var radius = Math.Max(7f, 10f * S);
+        var radius = Math.Max(8f, 12f * S);
         OpenPlot? hovered = null;
         var hoveredNumber = -1;
         using (Theme.Label.Push())

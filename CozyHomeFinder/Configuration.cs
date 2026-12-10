@@ -34,7 +34,10 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Ink-in rules, the Go stamp and the indicator fill-in. Off draws everything still.</summary>
     public bool Animations { get; set; } = true;
-    public float MapWidth { get; set; } = 380f;
+    /// <summary>Width of the map card, in unscaled pixels. Dragging the handle between the cards changes it.</summary>
+    public float MapWidth { get; set; } = 400f;
+
+    public bool MapOnLeft { get; set; }
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

@@ -62,12 +62,13 @@ public static class Theme
 
     public static void LoadFonts()
     {
-        Title = MakeFont("ZenMaruGothic-Black", 28);
-        Heading = MakeFont("ZenMaruGothic-Bold", 17);
-        Body = MakeFont("ZenMaruGothic-Medium", 15);
-        Numerals = MakeFont("ZenMaruGothic-Bold", 18);
-        Label = MakeFont("ZenMaruGothic-Bold", 12);
-        Button = MakeFont("ZenMaruGothic-Bold", 14);
+        // Zen Maru Gothic sets small for its pixel size, so these run a little larger than a Latin face would.
+        Title = MakeFont("ZenMaruGothic-Black", 32);
+        Heading = MakeFont("ZenMaruGothic-Bold", 20);
+        Body = MakeFont("ZenMaruGothic-Medium", 19);
+        Numerals = MakeFont("ZenMaruGothic-Bold", 22);
+        Label = MakeFont("ZenMaruGothic-Bold", 13);
+        Button = MakeFont("ZenMaruGothic-Bold", 17);
     }
 
     public static void DisposeFonts()
@@ -134,6 +135,32 @@ public static class Theme
         ImGui.PopStyleVar(FloatVars.Length + 3);
         ImGui.PopStyleColor(Colors.Length);
     }
+
+    // ── cards ──
+
+    /// <summary>
+    /// A child window drawn as a card: a raised espresso panel with a fine edge and a faint highlight along its top.
+    /// Size works like BeginChild (0 = fill). Always pair with <see cref="EndCard"/>.
+    /// </summary>
+    public static bool BeginCard(string id, Vector2 size, bool scroll = false)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(20, 18) * S);
+        var open = ImGui.BeginChild(id, size, false,
+            ImGuiWindowFlags.AlwaysUseWindowPadding | (scroll ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse));
+        ImGui.PopStyleVar();
+        var min = ImGui.GetWindowPos();
+        var max = min + ImGui.GetWindowSize();
+        var d = ImGui.GetWindowDrawList();
+        d.PushClipRect(min, max, false);
+        var r = 14f * S;
+        d.AddRectFilled(min, max, U(Panel), r);
+        d.AddRect(min, max, U(Line), r, ImDrawFlags.None, S);
+        d.AddLine(min + new Vector2(r, 1), new Vector2(max.X - r, min.Y + 1), U(Text, 0.07f), S);
+        d.PopClipRect();
+        return open;
+    }
+
+    public static void EndCard() => ImGui.EndChild();
 
     // ── motion ──
     public static bool Motion { get; set; } = true;
@@ -242,6 +269,20 @@ public static class Theme
         return clicked;
     }
 
+    /// <summary>
+    /// Starts the next item on the same line, or wraps to a new line when it wouldn't fit in the window.
+    /// Pass first = true for the first item of a flow.
+    /// </summary>
+    public static void Flow(float width, float gap, bool first)
+    {
+        if (first) return;
+        ImGui.SameLine(0, gap);
+        var right = ImGui.GetWindowPos().X + ImGui.GetWindowContentRegionMax().X;
+        if (ImGui.GetCursorScreenPos().X + width > right) ImGui.NewLine();
+    }
+
+    public static float TabWidth(string text) => Measure(Body, text).X;
+
     /// <summary>Text toggle with an underline when on, like a ledger tab.</summary>
     public static bool Tab(string text, bool on, string id)
     {
@@ -260,7 +301,7 @@ public static class Theme
     /// <summary>Small round icon button in the Dalamud icon font.</summary>
     public static bool IconButton(string icon, string id, string tooltip)
     {
-        var size = new Vector2(30, 30) * S;
+        var size = new Vector2(34, 34) * S;
         var pos = ImGui.GetCursorScreenPos();
         var clicked = ImGui.InvisibleButton(id, size);
         var hovered = ImGui.IsItemHovered();
@@ -280,7 +321,7 @@ public static class Theme
     private const float EntryDays = 5f, ResultsDays = 4f;
 
     /// <summary>Option A: a wax seal whose ring drains with the time left, in a pill with the period's name.</summary>
-    public static Vector2 SealSize(LotteryStatus? status) => new Vector2(56 + 12 + 18, 62) * S + new Vector2(SealTextWidth(status), 0);
+    public static Vector2 SealSize(LotteryStatus? status) => new Vector2(60 + 14 + 22, 66) * S + new Vector2(SealTextWidth(status), 0);
 
     private static float SealTextWidth(LotteryStatus? status)
     {
@@ -309,7 +350,7 @@ public static class Theme
         d.AddRectFilled(pos, pos + size, U(bg), size.Y / 2f);
         d.AddRect(pos, pos + size, U(edge), size.Y / 2f, ImDrawFlags.None, S);
 
-        var r = 21f * S;
+        var r = 23f * S;
         var c = pos + new Vector2(8 * S + r + 2 * S, size.Y / 2f);
         d.AddCircleFilled(c, r, U(fill), 40);
         d.AddCircle(c, r, U(track), 40, 4f * S);
@@ -342,7 +383,7 @@ public static class Theme
     }
 
     /// <summary>Option B: the whole 9-day cycle as a bar (5 days bidding, 4 claiming) with a marker for now.</summary>
-    public static Vector2 CycleSize => new Vector2(300, 40) * S;
+    public static Vector2 CycleSize => new Vector2(340, 44) * S;
 
     public static void CycleBar(Vector2 pos, LotteryStatus? status)
     {
@@ -364,7 +405,7 @@ public static class Theme
         var rw = MeasureTracked(rightLabel, 1.2f);
         Tracked(new Vector2(pos.X + size.X - rw, pos.Y), rightLabel, claiming ? claimColor : Faint, 1.2f);
 
-        var barY = pos.Y + 22 * S;
+        var barY = pos.Y + 26 * S;
         var barH = 10f * S;
         var gap = 4f * S;
         var bidW = (size.X - gap) * 5f / 9f;
