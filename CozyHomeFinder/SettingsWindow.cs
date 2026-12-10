@@ -19,6 +19,12 @@ public sealed class SettingsWindow : Window
     public override void PostDraw() => Theme.PopStyle();
 
     private static float S => Theme.S;
+
+    private static readonly (string Command, string Name)[] Channels =
+        new[] { ("/p", "Party"), ("/fc", "Free Company") }
+        .Concat(Enumerable.Range(1, 8).Select(i => ($"/cwl{i}", $"Cross-world Linkshell {i}")))
+        .Concat(Enumerable.Range(1, 8).Select(i => ($"/l{i}", $"Linkshell {i}")))
+        .ToArray();
     private static float Width => 600f * S;
 
     private static void Heading(string text)
@@ -51,34 +57,52 @@ public sealed class SettingsWindow : Window
 
         // ── Go ──
         Heading("Go button");
-        Note($"Go takes you to the plot with Lifestream, and nothing is posted to chat: {plugin.LifestreamLine(example)}");
-        ImGui.Dummy(new Vector2(1, 4 * S));
+        if (Theme.Tab("Just me", config.GoMode == GoMode.JustMe, "go-me")) { config.GoMode = GoMode.JustMe; config.Save(); }
+        ImGui.SameLine(0, 18 * S);
+        if (Theme.Tab("Everyone with Puppet Master", config.GoMode == GoMode.PuppetMaster, "go-pm")) { config.GoMode = GoMode.PuppetMaster; config.Save(); }
 
-        var useChat = config.UseChatCommand;
-        if (ImGui.Checkbox("Send this chat command instead", ref useChat))
+        if (config.GoMode == GoMode.JustMe)
         {
-            config.UseChatCommand = useChat;
-            config.Save();
+            Note("Go takes you to the plot with Lifestream. Nothing is posted to chat.");
+            Note(plugin.LifestreamLine(example), Theme.Faint);
         }
-        var command = config.ChatCommand;
-        ImGui.SetNextItemWidth(Width);
-        if (ImGui.InputTextWithHint("##command", "/p li {world} {district} {ward} {plot}", ref command, 400))
+        else
         {
-            config.ChatCommand = command;
-            config.Save();
-        }
-        Note("Placeholders: {world} {district} {ward} {plot} {size}. Ward and plot use the game's numbers, and {district} is a name " +
-             "Lifestream understands (mist, lavender, goblet, shirogane, empyreum).", Theme.Faint);
-        if (config.UseChatCommand)
-        {
-            if (string.IsNullOrWhiteSpace(config.ChatCommand))
-                Note("No command yet, so Go still uses Lifestream.", Theme.Warn);
-            else
+            Note("Go posts a Puppet Master trigger in a chat channel. Everyone whose Puppet Master listens for that word in that channel " +
+                 "travels to the plot with Lifestream. To go along yourself, your own Puppet Master has to react to your messages too.");
+            ImGui.Dummy(new Vector2(1, 4 * S));
+
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Trigger word");
+            ImGui.SameLine(130 * S);
+            var trigger = config.PuppetTrigger;
+            ImGui.SetNextItemWidth(220 * S);
+            if (ImGui.InputTextWithHint("##trigger", "the word Puppet Master listens for", ref trigger, 64))
             {
-                Note($"Go will send: {plugin.Fill(config.ChatCommand, example)}", Theme.Numeral);
-                if (!config.ChatCommand.TrimStart().StartsWith('/'))
-                    Note("Without a leading /channel, the line goes to whatever chat channel is active.", Theme.Warn);
+                config.PuppetTrigger = trigger.Replace("(", "").Replace(")", "");
+                config.Save();
             }
+
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Channel");
+            ImGui.SameLine(130 * S);
+            var index = Math.Max(0, Array.FindIndex(Channels, c => c.Command == config.PuppetChannel));
+            ImGui.SetNextItemWidth(220 * S);
+            if (ImGui.BeginCombo("##channel", Channels[index].Name))
+            {
+                foreach (var (command, name) in Channels)
+                    if (ImGui.Selectable(name, command == config.PuppetChannel))
+                    {
+                        config.PuppetChannel = command;
+                        config.Save();
+                    }
+                ImGui.EndCombo();
+            }
+
+            if (string.IsNullOrWhiteSpace(config.PuppetTrigger))
+                Note("Add the trigger word first. Until then, Go still takes just you.", Theme.Warn);
+            else
+                Note($"Go will post: {plugin.PuppetLine(example)}", Theme.Numeral);
         }
 
         Gap();

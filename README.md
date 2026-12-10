@@ -6,7 +6,7 @@ A Dalamud plugin for scouting open housing plots on your character's home world 
 - Filters: district, size, private or FC bidding, and "biddable now" (hides plots in the results period or closed until the next entry period). Every column sorts.
 - A ward map beside the list shows the selected plot's ward (or subdivision) with its open plots pinned by size. Click a pin to select it.
 - The header shows whether the lottery is in its bidding (entry) or claiming (results) period, and how long is left.
-- **Go** takes you to the plot with [Lifestream](https://github.com/NightmareXIV/Lifestream). In settings you can have it send a chat command of your own instead, with `{world} {district} {ward} {plot} {size}` filled in.
+- **Go** takes you to the plot with [Lifestream](https://github.com/NightmareXIV/Lifestream). If you scout with friends who use [Puppet Master](https://github.com/dodingdaga/DalamudPlugins), settings can switch Go to post a trigger in a chat channel you pick (`/p everyone (li Balmung mist 19 28)`), so everyone listening travels together.
 
 Commands: `/homefinder` (or `/chf`) opens the window, `/homefinder settings` opens settings.
 

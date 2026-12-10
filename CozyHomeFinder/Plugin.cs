@@ -76,10 +76,16 @@ public sealed class Plugin : IDalamudPlugin
     /// <summary>The Lifestream command that takes you alone to a plot.</summary>
     public string LifestreamLine(OpenPlot plot) => Fill("/li {world} {district} {ward} {plot}", plot);
 
+    private bool UsePuppet => Config.GoMode == GoMode.PuppetMaster && !string.IsNullOrWhiteSpace(Config.PuppetTrigger);
+
+    /// <summary>The Puppet Master line for a plot: channel, trigger word, then the Lifestream command in parentheses.</summary>
+    public string PuppetLine(OpenPlot plot) =>
+        $"{Config.PuppetChannel} {Config.PuppetTrigger.Trim()} ({LifestreamLine(plot).TrimStart('/')})";
+
     /// <summary>What Go will do for a plot, for tooltips.</summary>
-    public string DescribeGo(OpenPlot plot) => Config.UseChatCommand && !string.IsNullOrWhiteSpace(Config.ChatCommand)
-        ? $"Sends to chat:\n{Fill(Config.ChatCommand, plot)}"
-        : $"Travels there with Lifestream ({LifestreamLine(plot)})";
+    public string DescribeGo(OpenPlot plot) => UsePuppet
+        ? $"Posts a Puppet Master trigger, so everyone listening travels there:\n{PuppetLine(plot)}"
+        : $"Takes you there with Lifestream ({LifestreamLine(plot)})";
 
     public string Fill(string template, OpenPlot plot)
     {
@@ -94,9 +100,9 @@ public sealed class Plugin : IDalamudPlugin
 
     public void SendGo(OpenPlot plot)
     {
-        if (Config.UseChatCommand && !string.IsNullOrWhiteSpace(Config.ChatCommand))
+        if (UsePuppet)
         {
-            var line = Fill(Config.ChatCommand, plot);
+            var line = PuppetLine(plot);
             Framework.RunOnFrameworkThread(() =>
             {
                 var error = ChatSender.Send(line);
