@@ -85,6 +85,7 @@ public sealed class MainWindow : Window, IDisposable
                 ImGui.SameLine();
                 ImGui.TextColored(Dim, $"list fetched {fetched:t}");
             }
+            DrawPhase(LotteryStatus.From(paissa.Snapshot));
         }
 
         var right = ImGui.GetWindowContentRegionMax().X;
@@ -269,13 +270,33 @@ public sealed class MainWindow : Window, IDisposable
                 selected = plot.Key;
                 plugin.SendGo(plot);
             }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Sends:\n{plugin.BuildGoLine(plot)}");
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
             if (ImGui.BeginPopupContextItem($"##goctx{plot.Key}"))
             {
-                if (ImGui.Selectable("Copy the Go line")) ImGui.SetClipboardText(plugin.BuildGoLine(plot));
+                if (ImGui.Selectable("Copy the Lifestream command")) ImGui.SetClipboardText(plugin.LifestreamLine(plot));
                 ImGui.EndPopup();
             }
         }
+    }
+
+    private static readonly Vector4 ClaimColor = new(0.72f, 0.82f, 0.55f, 1f);
+
+    /// <summary>Whole-world lottery period: bidding (entry) or claiming (results), with time left.</summary>
+    private static void DrawPhase(LotteryStatus? status)
+    {
+        if (status is not { } s)
+        {
+            ImGui.TextColored(Dim, "Lottery period unknown (no recent plot data)");
+            return;
+        }
+        var bidding = s.Phase == LottoPhase.Entry;
+        ImGui.TextColored(bidding ? Warn : ClaimColor, bidding ? "Bidding open" : "Claiming period");
+        ImGui.SameLine();
+        ImGui.TextColored(Dim, $"{Left(s.UntilUnix)} left");
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(bidding
+                ? $"Bids can be placed until {Local(s.UntilUnix):g}"
+                : $"Winners claim and others collect refunds until {Local(s.UntilUnix):g}");
     }
 
     private void DrawPhase(OpenPlot plot)
@@ -403,7 +424,7 @@ public sealed class MainWindow : Window, IDisposable
 
         ImGui.Spacing();
         if (ImGui.Button($"Go to plot {plot.PlotNumber + 1}")) plugin.SendGo(plot);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip($"Sends:\n{plugin.BuildGoLine(plot)}");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
     }
 
     private static string WhoText(OpenPlot p) => (p.AllowsIndividual, p.AllowsFc) switch

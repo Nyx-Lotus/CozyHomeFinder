@@ -6,44 +6,54 @@ namespace CozyHomeFinder;
 
 public sealed class SettingsWindow : Window
 {
+    private static readonly Vector4 Dim = new(0.6f, 0.6f, 0.6f, 1f);
+    private static readonly Vector4 Warn = new(0.95f, 0.75f, 0.35f, 1f);
     private readonly Plugin plugin;
 
     public SettingsWindow(Plugin plugin) : base("CozyHomeFinder settings###CozyHomeFinderSettings")
     {
         this.plugin = plugin;
-        Size = new Vector2(560, 300);
+        Size = new Vector2(560, 320);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
     public override void Draw()
     {
         var config = plugin.Config;
-
-        ImGui.TextUnformatted("Go sends this line");
-        var template = config.GoTemplate;
-        ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputText("##template", ref template, 400))
-        {
-            config.GoTemplate = template;
-            config.Save();
-        }
-        if (ImGui.Button("Reset to default"))
-        {
-            config.GoTemplate = Configuration.DefaultTemplate;
-            config.Save();
-        }
-
-        ImGui.Spacing();
-        ImGui.TextWrapped("Placeholders: {world} {district} {ward} {plot} {size}. Ward and plot are numbered the way the game shows them (1-30, 1-60), " +
-                          "and {district} is a name Lifestream understands (mist, lavender, goblet, shirogane, empyreum).");
-        ImGui.TextWrapped("The default posts to CWLS 1 so Puppetmaster moves everyone listening, you included. " +
-                          "Change /cwl1 to your CWLS number, or to /p for party chat.");
-
-        ImGui.Spacing();
         var example = new OpenPlot { DistrictId = 339, WardNumber = 18, PlotNumber = 27, Size = 1 };
-        ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), $"Example: {plugin.BuildGoLine(example)}");
-        if (!config.GoTemplate.TrimStart().StartsWith('/'))
-            ImGui.TextColored(new Vector4(0.95f, 0.75f, 0.35f, 1f), "Without a leading /channel, the line goes to whatever chat channel is active.");
+
+        ImGui.TextUnformatted("Go button");
+        ImGui.TextWrapped("By default, Go takes you to the plot with Lifestream. Nothing is posted to chat.");
+        ImGui.TextColored(Dim, $"Example: {plugin.LifestreamLine(example)}");
+
+        ImGui.Spacing();
+        var useChat = config.UseChatCommand;
+        if (ImGui.Checkbox("Send a chat command instead", ref useChat))
+        {
+            config.UseChatCommand = useChat;
+            config.Save();
+        }
+
+        if (config.UseChatCommand)
+        {
+            var command = config.ChatCommand;
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.InputTextWithHint("##command", "/p li {world} {district} {ward} {plot}", ref command, 400))
+            {
+                config.ChatCommand = command;
+                config.Save();
+            }
+            ImGui.TextWrapped("Placeholders: {world} {district} {ward} {plot} {size}. Ward and plot are numbered the way the game shows them, " +
+                              "and {district} is a name Lifestream understands (mist, lavender, goblet, shirogane, empyreum).");
+            if (string.IsNullOrWhiteSpace(config.ChatCommand))
+                ImGui.TextColored(Warn, "No command yet, so Go still uses Lifestream.");
+            else
+            {
+                ImGui.TextColored(Dim, $"Example: {plugin.Fill(config.ChatCommand, example)}");
+                if (!config.ChatCommand.TrimStart().StartsWith('/'))
+                    ImGui.TextColored(Warn, "Without a leading /channel, the line goes to whatever chat channel is active.");
+            }
+        }
 
         ImGui.Spacing();
         ImGui.Separator();

@@ -49,6 +49,25 @@ public sealed class OpenPlot
 
 public readonly record struct PlotKey(int DistrictId, int Ward, int Plot);
 
+/// <summary>The world's lottery period right now: bidding (entry) or claiming (results), and when it ends.</summary>
+public readonly record struct LotteryStatus(LottoPhase Phase, long UntilUnix)
+{
+    /// <summary>
+    /// Every lottery plot on a world shares one cycle, so the period most plots report (and that hasn't ended) is the
+    /// world's. Null when no plot has fresh enough data to say.
+    /// </summary>
+    public static LotteryStatus? From(IEnumerable<OpenPlot> plots)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var best = plots
+            .Where(p => p.LottoPhase is LottoPhase.Entry or LottoPhase.Results && p.LottoPhaseUntil > now)
+            .GroupBy(p => (p.LottoPhase!.Value, p.LottoPhaseUntil!.Value))
+            .OrderByDescending(g => g.Count())
+            .FirstOrDefault();
+        return best == null ? null : new LotteryStatus(best.Key.Item1, best.Key.Item2);
+    }
+}
+
 public sealed class PlotSold
 {
     public int WorldId { get; set; }

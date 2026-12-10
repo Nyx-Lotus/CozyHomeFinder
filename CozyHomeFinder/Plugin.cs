@@ -72,11 +72,18 @@ public sealed class Plugin : IDalamudPlugin
         Paissa.SetWorld((int)world, name);
     }
 
-    /// <summary>Fills the Go template for a plot.</summary>
-    public string BuildGoLine(OpenPlot plot)
+    /// <summary>The Lifestream command that takes you alone to a plot.</summary>
+    public string LifestreamLine(OpenPlot plot) => Fill("/li {world} {district} {ward} {plot}", plot);
+
+    /// <summary>What Go will do for a plot, for tooltips.</summary>
+    public string DescribeGo(OpenPlot plot) => Config.UseChatCommand && !string.IsNullOrWhiteSpace(Config.ChatCommand)
+        ? $"Sends to chat:\n{Fill(Config.ChatCommand, plot)}"
+        : $"Travels there with Lifestream ({LifestreamLine(plot)})";
+
+    public string Fill(string template, OpenPlot plot)
     {
         var district = HousingData.Get(plot.DistrictId);
-        return Config.GoTemplate
+        return template
             .Replace("{world}", Paissa.WorldName)
             .Replace("{district}", district?.LifestreamName ?? "")
             .Replace("{ward}", (plot.WardNumber + 1).ToString())
@@ -86,11 +93,23 @@ public sealed class Plugin : IDalamudPlugin
 
     public void SendGo(OpenPlot plot)
     {
-        var line = BuildGoLine(plot);
+        if (Config.UseChatCommand && !string.IsNullOrWhiteSpace(Config.ChatCommand))
+        {
+            var line = Fill(Config.ChatCommand, plot);
+            Framework.RunOnFrameworkThread(() =>
+            {
+                var error = ChatSender.Send(line);
+                if (error != null) Chat.PrintError($"[CozyHomeFinder] Didn't send \"{line}\": {error}");
+            });
+            return;
+        }
+
+        // Lifestream's own command, run directly: it never reaches chat, and only you move.
+        var command = LifestreamLine(plot);
         Framework.RunOnFrameworkThread(() =>
         {
-            var error = ChatSender.Send(line);
-            if (error != null) Chat.PrintError($"[CozyHomeFinder] Didn't send \"{line}\": {error}");
+            if (!Commands.ProcessCommand(command))
+                Chat.PrintError("[CozyHomeFinder] Couldn't travel: Lifestream isn't installed or isn't loaded.");
         });
     }
 

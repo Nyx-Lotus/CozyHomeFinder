@@ -1,8 +1,8 @@
 {
   "Author": "Mihko",
   "Name": "CozyHomeFinder",
-  "Punchline": "Scout open housing plots on your home world and send your group there.",
-  "Description": "Lists open plots on your character's home world from PaissaDB, with filters for district, size, FC or private bidding and lottery phase, live updates, a ward map beside the list, and a Go button that posts a travel line to your CWLS.",
+  "Punchline": "Scout open housing plots on your home world and travel to them.",
+  "Description": "Lists open plots on your character's home world from PaissaDB, with filters for district, size, FC or private bidding and lottery phase, live updates, a ward map beside the list, a bidding or claiming period indicator, and a Go button that takes you there with Lifestream.",
   "Tags": ["housing", "lottery", "paissadb"],
   "RepoUrl": "https://github.com/Nyx-Lotus/CozyHomeFinder"
 }
