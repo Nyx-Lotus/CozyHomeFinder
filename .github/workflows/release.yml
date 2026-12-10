@@ -55,6 +55,7 @@ jobs:
       # repo.json is this plugin's entry for a Dalamud feed. cozyatelier.moe's feed reads it from the latest
       # release, so releasing here is all it takes to update the feed.
       - name: Attach the feed entry
+        if: steps.version.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
