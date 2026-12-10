@@ -14,3 +14,7 @@ Commands: `/homefinder` (or `/chf`) opens the window, `/homefinder settings` ope
 PaissaDB is crowdsourced: a plot's "Seen" time is when a PaissaHouse user last browsed its ward.
 
 The interface is drawn in its own espresso theme, set in [Zen Maru Gothic](https://fonts.google.com/specimen/Zen+Maru+Gothic) (SIL Open Font License, included in `CozyHomeFinder/Assets/Fonts`). The lottery period indicator can be a seal or a cycle bar (settings), and animations can be turned off.
+
+## License
+
+CozyHomeFinder's code is under the [MIT License](LICENSE). The Zen Maru Gothic fonts in `CozyHomeFinder/Assets/Fonts` keep their own SIL Open Font License (`ZenMaruGothic-OFL.txt`).
