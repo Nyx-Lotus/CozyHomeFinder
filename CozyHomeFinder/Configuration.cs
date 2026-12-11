@@ -2,7 +2,7 @@ using Dalamud.Configuration;
 
 namespace CozyHomeFinder;
 
-public enum PhaseStyle { Seal, CycleBar }
+public enum PhaseStyle { Seal, CycleBar, Calendar }
 
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
@@ -29,7 +29,7 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool ShowMap { get; set; } = true;
 
-    /// <summary>How the header shows the lottery period: the seal (A) or the cycle bar (B).</summary>
+    /// <summary>How the header shows the lottery period: the seal, the cycle bar, or the calendar dots.</summary>
     public PhaseStyle PhaseStyle { get; set; } = PhaseStyle.Seal;
 
     /// <summary>Width of the map card, in unscaled pixels. Dragging the handle between the cards changes it.</summary>

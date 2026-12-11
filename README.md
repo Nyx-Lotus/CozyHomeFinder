@@ -13,7 +13,7 @@ Commands: `/homefinder` (or `/chf`) opens the window, `/homefinder settings` ope
 
 PaissaDB is crowdsourced: a plot's "Seen" time is when a PaissaHouse user last browsed its ward.
 
-The interface comes in the same six themes as CozyMarket (Espresso, Nyx, Aurum, Plum, Aether and Miku), each with CozyMarket's effects (drifting backdrop glows, Espresso's steam, glass cards, button sheen) or plain, picked from a dropdown in settings. It is set in [Zen Maru Gothic](https://fonts.google.com/specimen/Zen+Maru+Gothic) (SIL Open Font License, included in `CozyHomeFinder/Assets/Fonts`). The lottery period indicator can be a seal or a cycle bar (settings), and animations can be turned off.
+The interface comes in the same six themes as CozyMarket (Espresso, Nyx, Aurum, Plum, Aether and Miku), each with CozyMarket's effects (drifting backdrop glows, Espresso's steam, glass cards, button sheen) or plain, picked from a dropdown in settings. It is set in [Zen Maru Gothic](https://fonts.google.com/specimen/Zen+Maru+Gothic) (SIL Open Font License, included in `CozyHomeFinder/Assets/Fonts`). The lottery period indicator can be a seal, a cycle bar or a calendar row of the cycle's days (settings), and animations can be turned off.
 
 ## License
 

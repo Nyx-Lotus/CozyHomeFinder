@@ -125,7 +125,8 @@ public sealed class SettingsWindow : Window
         {
             Tiles(inner,
                 ("Seal", "A seal whose ring drains as the period runs out", config.PhaseStyle == PhaseStyle.Seal, PreviewSeal, () => config.PhaseStyle = PhaseStyle.Seal),
-                ("Cycle bar", "The whole 9-day cycle, with a marker for now", config.PhaseStyle == PhaseStyle.CycleBar, PreviewBar, () => config.PhaseStyle = PhaseStyle.CycleBar));
+                ("Cycle bar", "The whole 9-day cycle, with a marker for now", config.PhaseStyle == PhaseStyle.CycleBar, PreviewBar, () => config.PhaseStyle = PhaseStyle.CycleBar),
+                ("Calendar", "The cycle as a row of days, so you can see which weekday it changes", config.PhaseStyle == PhaseStyle.Calendar, PreviewCalendar, () => config.PhaseStyle = PhaseStyle.Calendar));
         });
 
         Card("Ward map", width, inner =>
@@ -306,6 +307,25 @@ public sealed class SettingsWindow : Window
         var marker = min.X + bidW * 0.55f;
         d.AddRectFilled(new Vector2(min.X, y), new Vector2(marker, y + barH), Theme.U(Theme.Accent), 2 * S);
         d.AddRectFilled(new Vector2(marker - 1.5f * S, y - 4 * S), new Vector2(marker + 1.5f * S, y + barH + 4 * S), Theme.U(Theme.Text), S);
+    }
+
+    private static void PreviewCalendar(Vector2 min, Vector2 max)
+    {
+        var d = ImGui.GetWindowDrawList();
+        var w = max.X - min.X;
+        var cell = w / 9f;
+        var r = Math.Min(cell * 0.36f, 8f * S);
+        var y = min.Y + (max.Y - min.Y) * 0.58f;
+        for (var i = 0; i < 9; i++)
+        {
+            var c = new Vector2(min.X + cell * i + cell / 2f, y);
+            var color = i < 5 ? Theme.Accent : Theme.Claiming.Ring;
+            var dim = i < 5 ? Theme.Bidding.BarActive : Theme.Claiming.BarActive;
+            d.AddRectFilled(new Vector2(c.X - r * 0.7f, y - r - 9 * S), new Vector2(c.X + r * 0.7f, y - r - 6 * S), Theme.U(i == 3 ? Theme.Text : Theme.Faint, 0.8f), S);
+            d.AddCircle(c, r - 0.5f * S, Theme.U(dim), 20, 1.2f * S);
+            if (i <= 3) d.AddCircleFilled(c, r, Theme.U(color), 20);
+            if (i == 3) d.AddCircle(c, r + 3 * S, Theme.U(Theme.Text), 20, 1.5f * S);
+        }
     }
 
     /// <summary>A tiny window: a header strip, a map print and ruled list lines, with the map on the chosen side.</summary>

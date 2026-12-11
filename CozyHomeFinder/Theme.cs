@@ -527,6 +527,84 @@ public static class Theme
         d.AddRectFilled(new Vector2(markerX - 1.5f * S, barY - 4 * S), new Vector2(markerX + 1.5f * S, barY + barH + 4 * S), U(Text), S);
     }
 
+    /// <summary>
+    /// Option 3: the cycle as a mini calendar row. One dot per day with its date inside and the weekday above. Days already
+    /// past (and today) fill with the period's colour, caramel for bidding and moss for claiming; days to come are hollow;
+    /// today gets a ring. With effects on, the dots fill in one after another when the window opens.
+    /// </summary>
+    public static Vector2 CalendarSize => new Vector2(9 * 40, 70) * S;
+
+    public static void Calendar(Vector2 pos, LotteryStatus? status)
+    {
+        var d = ImGui.GetWindowDrawList();
+        var size = CalendarSize;
+        var claiming = status is { Phase: LottoPhase.Results };
+        var bid = Accent;
+        var claim = Claiming.Ring;
+
+        string leftLabel = "Bidding", rightLabel = "Claiming";
+        if (status is { } st)
+        {
+            var until = DateTimeOffset.FromUnixTimeSeconds(st.UntilUnix).ToLocalTime();
+            if (claiming) rightLabel = $"Claiming · {Left(st.UntilUnix)} left";
+            else { leftLabel = $"Bidding · {Left(st.UntilUnix)} left"; rightLabel = $"Results {until:ddd}"; }
+        }
+        else leftLabel = "Period unknown";
+        Tracked(pos, leftLabel, claiming || status == null ? Faint : bid, 1.2f);
+        var rw = MeasureTracked(rightLabel, 1.2f);
+        Tracked(new Vector2(pos.X + size.X - rw, pos.Y), rightLabel, claiming ? claim : Faint, 1.2f);
+
+        // The cycle starts five days before bidding ends (nine before claiming ends); without data, show an empty week.
+        var now = DateTimeOffset.Now;
+        DateTimeOffset start;
+        if (status is { } s2)
+        {
+            var until = DateTimeOffset.FromUnixTimeSeconds(s2.UntilUnix).ToLocalTime();
+            start = until.AddDays(claiming ? -9 : -5);
+        }
+        else start = now.Date;
+        var today = status == null ? -1 : (int)Math.Floor((now - start).TotalDays);
+
+        var cell = size.X / 9f;
+        var r = 13f * S;
+        var dayY = pos.Y + 22 * S;
+        var dotY = dayY + 18 * S + r;
+        for (var i = 0; i < 9; i++)
+        {
+            var date = start.AddDays(i);
+            var cx = pos.X + cell * i + cell / 2f;
+            var bidding = i < 5;
+            var color = bidding ? bid : claim;
+            var isToday = i == today;
+            var filled = status != null && i <= today;
+            // Fill the dots in one after another when the window opens.
+            var fill = filled ? Progress(OpenedAt, 0.35f, i * 0.06f) : 0f;
+
+            var day = date.ToString("ddd", System.Globalization.CultureInfo.InvariantCulture);
+            using (Label.Push())
+            {
+                var ds = ImGui.CalcTextSize(day);
+                d.AddText(new Vector2(cx - ds.X / 2f, dayY), U(isToday ? Text : Faint), day);
+            }
+
+            var center = new Vector2(cx, dotY);
+            var dim = bidding ? Bidding.BarActive : Claiming.BarActive;
+            d.AddCircle(center, r - 0.75f * S, U(dim), 32, 1.5f * S);
+            if (fill > 0) d.AddCircleFilled(center, r * fill, U(color), 32);
+            if (isToday)
+            {
+                d.AddCircle(center, r + 3.5f * S, U(HeaderBg), 32, 2.5f * S);
+                d.AddCircle(center, r + 5.5f * S, U(Text), 32, 2f * S);
+            }
+            var label = date.Day.ToString();
+            using (Label.Push())
+            {
+                var ls = ImGui.CalcTextSize(label);
+                d.AddText(center - ls / 2f, U(fill > 0.6f ? Ink : Faint), label);
+            }
+        }
+    }
+
     public static float MeasureTracked(string text, float tracking = 1.6f)
     {
         var w = 0f;

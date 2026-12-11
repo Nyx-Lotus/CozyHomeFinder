@@ -204,10 +204,19 @@ public sealed class MainWindow : Window, IDisposable
 
         if (paissa.WorldId == 0) return;
         var status = LotteryStatus.From(paissa.Snapshot);
-        var indicatorSize = Config.PhaseStyle == PhaseStyle.Seal ? Theme.SealSize(status) : Theme.CycleSize;
+        var indicatorSize = Config.PhaseStyle switch
+        {
+            PhaseStyle.Seal => Theme.SealSize(status),
+            PhaseStyle.Calendar => Theme.CalendarSize,
+            _ => Theme.CycleSize,
+        };
         var indicatorPos = new Vector2(ix - 20 * S - indicatorSize.X, winPos.Y + (headerH - indicatorSize.Y) / 2f);
-        if (Config.PhaseStyle == PhaseStyle.Seal) Theme.Seal(indicatorPos, status);
-        else Theme.CycleBar(indicatorPos, status);
+        switch (Config.PhaseStyle)
+        {
+            case PhaseStyle.Seal: Theme.Seal(indicatorPos, status); break;
+            case PhaseStyle.Calendar: Theme.Calendar(indicatorPos, status); break;
+            default: Theme.CycleBar(indicatorPos, status); break;
+        }
 
         if (status is { } s && ImGui.IsMouseHoveringRect(indicatorPos, indicatorPos + indicatorSize))
             ImGui.SetTooltip(s.Phase == LottoPhase.Entry
