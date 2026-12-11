@@ -37,5 +37,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool MapOnLeft { get; set; } = true;
 
+    /// <summary>Colour theme, by name: one of CozyMarket's six (Espresso, Nyx, Aurum, Plum, Aether, Miku).</summary>
+    public string ThemeName { get; set; } = "Espresso";
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

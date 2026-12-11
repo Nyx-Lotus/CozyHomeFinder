@@ -6,7 +6,7 @@ using Dalamud.Interface.Utility;
 namespace CozyHomeFinder;
 
 /// <summary>
-/// The "Ledger &amp; Seal" look: espresso browns, cream type in Zen Maru Gothic (the cozyatelier.moe face), caramel accents.
+/// The "Ledger &amp; Seal" look in Zen Maru Gothic (the cozyatelier.moe face), coloured by one of CozyMarket's six themes.
 /// ImGui still owns input, IDs and focus; this class owns colours, fonts and every custom-drawn surface.
 /// Motion here is its own set: rules that ink in left to right, a stamp ring when Go is pressed,
 /// a seal ring that drains with the time left, and a cycle-bar marker that glides into place.
@@ -14,34 +14,115 @@ namespace CozyHomeFinder;
 public static class Theme
 {
     // ── palette ──
-    public static readonly Vector4 Base = Hex(0x17110C);
-    public static readonly Vector4 HeaderBg = Hex(0x1D1610);
-    public static readonly Vector4 Panel = Hex(0x211810);
-    public static readonly Vector4 Line = Hex(0x3A2B1E);
-    public static readonly Vector4 Rule = Hex(0x5A4230);
-    public static readonly Vector4 Dash = Hex(0x33261A);
-    public static readonly Vector4 RowHover = Hex(0x221911);
-    public static readonly Vector4 RowSelected = Hex(0x2A1E14);
-    public static readonly Vector4 Text = Hex(0xF1E4CD);
-    public static readonly Vector4 Numeral = Hex(0xE7C9A0);
-    public static readonly Vector4 Muted = Hex(0xB39C7E);
-    public static readonly Vector4 Faint = Hex(0x8E7962);
-    public static readonly Vector4 Accent = Hex(0xD9A86C);
-    public static readonly Vector4 AccentHover = Hex(0xE6B984);
-    public static readonly Vector4 AccentPressed = Hex(0xC39256);
-    public static readonly Vector4 Ink = Hex(0x1A120B);
-    public static readonly Vector4 Paper = Hex(0xEADBC2);
-    public static readonly Vector4 PaperInk = Hex(0x3A2A1C);
-    public static readonly Vector4 Warn = Hex(0xE8B85C);
-    public static readonly Vector4 Live = Hex(0xA8C99A);
+    // Every colour below is set by Apply() from the chosen theme. The defaults are the Espresso set.
+    public static Palette Current { get; private set; } = Palette.Espresso;
+    public static Vector4 Base { get; private set; }
+    public static Vector4 HeaderBg { get; private set; }
+    public static Vector4 Panel { get; private set; }
+    public static Vector4 Line { get; private set; }
+    public static Vector4 Rule { get; private set; }
+    public static Vector4 Dash { get; private set; }
+    public static Vector4 RowHover { get; private set; }
+    public static Vector4 RowSelected { get; private set; }
+    public static Vector4 Text { get; private set; }
+    public static Vector4 Numeral { get; private set; }
+    public static Vector4 Muted { get; private set; }
+    public static Vector4 Faint { get; private set; }
+    public static Vector4 Accent { get; private set; }
+    public static Vector4 AccentHover { get; private set; }
+    public static Vector4 AccentPressed { get; private set; }
+    public static Vector4 Ink { get; private set; }
+    public static Vector4 Paper { get; private set; }
+    public static Vector4 PaperInk { get; private set; }
+    public static Vector4 MapBg { get; private set; }
+    public static Vector4 MapTint { get; private set; }
+    public static Vector4 PinHole { get; private set; }
+    public static Vector4 Warn { get; private set; }
+    public static Vector4 Live { get; private set; }
+    public static Vector4 FrameBg { get; private set; }
+    public static Vector4 FrameHover { get; private set; }
+    public static Vector4 FrameActive { get; private set; }
+    public static Vector4 ButtonHover { get; private set; }
+    public static Vector4 ButtonActive { get; private set; }
 
+    // Plot sizes keep fixed colours in every theme, so S/M/L always read the same.
     public static readonly Vector4 Small = Hex(0xA9CF9A);
     public static readonly Vector4 Medium = Hex(0x8FB6E0);
     public static readonly Vector4 Large = Hex(0xD7A7E6);
 
-    // Seal colours: clay while bidding, moss while claiming.
-    public static readonly Vector4 ClayFill = Hex(0x7A3B26), ClayTrack = Hex(0x3A2116), ClayRing = Hex(0xE7B77A), ClayText = Hex(0xF6E3C4), ClaySub = Hex(0xC9B193), ClayBg = Hex(0x241A12), ClayEdge = Hex(0x5A4230);
-    public static readonly Vector4 MossFill = Hex(0x4E6136), MossTrack = Hex(0x263019), MossRing = Hex(0xC9DDA0), MossText = Hex(0xEEF5DC), MossSub = Hex(0xB8C79C), MossBg = Hex(0x1C2016), MossEdge = Hex(0x4E5A3A);
+    /// <summary>The seal and cycle-bar colours for one lottery period.</summary>
+    public readonly record struct PeriodColors(Vector4 Fill, Vector4 Track, Vector4 Ring, Vector4 Text, Vector4 Sub, Vector4 Bg, Vector4 Edge, Vector4 BarActive, Vector4 BarIdle);
+    public static PeriodColors Bidding { get; private set; }
+    public static PeriodColors Claiming { get; private set; }
+
+    static Theme() => Apply(Palette.Espresso);
+
+    private static Vector4 Mix(Vector4 a, Vector4 b, float t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z + (b.Z - a.Z) * t, 1f);
+    private static Vector4 Opaque(Vector4 c, Vector4 under) => Mix(under, c with { W = 1f }, c.W);
+    private static readonly Vector4 White = new(1, 1, 1, 1), Black = new(0, 0, 0, 1);
+
+    /// <summary>Switches every colour to a theme. Safe to call any time; the next frame draws in it.</summary>
+    public static void Apply(Palette p)
+    {
+        Current = p;
+        if (p == Palette.Espresso) { ApplyEspresso(); return; }
+
+        var panel = Opaque(p.Surface, p.Base);
+        Base = p.Base;
+        HeaderBg = p.Rail;
+        Panel = panel;
+        Line = p.Line;
+        Rule = Mix(p.Line, p.Text, 0.18f);
+        Dash = Mix(p.Line, panel, 0.35f);
+        RowHover = Mix(panel, p.Raised, 0.5f);
+        RowSelected = p.Raised;
+        Text = p.Text;
+        Numeral = p.Secondary;
+        Muted = p.Muted;
+        // CozyMarket's faint tone is a little dim for 13px labels on these panels; lift it partway to muted.
+        Faint = Mix(p.Faint, p.Muted, 0.5f);
+        Accent = p.Accent;
+        AccentHover = Mix(p.Accent, White, 0.14f);
+        AccentPressed = Mix(p.Accent, Black, 0.12f);
+        Ink = p.AccentInk;
+        // The map's mat: a pale print stock tinted toward the theme's second colour.
+        Paper = Mix(p.Text, p.Secondary, 0.22f);
+        PaperInk = Mix(p.Base, p.AccentInk, 0.3f);
+        MapBg = Mix(p.Base, p.Line, 0.6f);
+        MapTint = p.Base with { W = 0.28f };
+        PinHole = p.Base with { W = 0.7f };
+        Warn = p.Warn;
+        Live = p.Live;
+        FrameBg = Mix(p.Base, Black, 0.3f);
+        FrameHover = Mix(p.Base, p.Raised, 0.5f);
+        FrameActive = p.Raised;
+        ButtonHover = Mix(p.Raised, p.Line, 0.5f);
+        ButtonActive = p.Line;
+
+        Bidding = Period(p, p.Accent);
+        Claiming = Period(p, p.Live);
+    }
+
+    /// <summary>A seal and bar set built around one colour: the accent while bidding, the live colour while claiming.</summary>
+    private static PeriodColors Period(Palette p, Vector4 c) => new(
+        Fill: Mix(c, p.Base, 0.55f), Track: Mix(c, p.Base, 0.82f), Ring: Mix(c, White, 0.1f),
+        Text: p.Text, Sub: p.Muted, Bg: Mix(p.Rail, p.Raised, 0.6f), Edge: Mix(p.Line, c, 0.3f),
+        BarActive: Mix(c, p.Base, 0.6f), BarIdle: Mix(p.Line, p.Base, 0.35f));
+
+    /// <summary>The hand-tuned espresso set from the Ledger &amp; Seal mockup: clay seal while bidding, moss while claiming.</summary>
+    private static void ApplyEspresso()
+    {
+        Base = Hex(0x17110C); HeaderBg = Hex(0x1D1610); Panel = Hex(0x211810); Line = Hex(0x3A2B1E);
+        Rule = Hex(0x5A4230); Dash = Hex(0x33261A); RowHover = Hex(0x221911); RowSelected = Hex(0x2A1E14);
+        Text = Hex(0xF1E4CD); Numeral = Hex(0xE7C9A0); Muted = Hex(0xB39C7E); Faint = Hex(0x8E7962);
+        Accent = Hex(0xD9A86C); AccentHover = Hex(0xE6B984); AccentPressed = Hex(0xC39256); Ink = Hex(0x1A120B);
+        Paper = Hex(0xEADBC2); PaperInk = Hex(0x3A2A1C); MapBg = Hex(0x3A2C1F); MapTint = Hex(0x2A1A0E, 0.28f); PinHole = Hex(0x1A120B, 0.7f);
+        Warn = Hex(0xE8B85C); Live = Hex(0xA8C99A);
+        FrameBg = Hex(0x120D09); FrameHover = Hex(0x1C1510); FrameActive = Hex(0x241A12);
+        ButtonHover = Hex(0x33261A); ButtonActive = Hex(0x3D2D20);
+        Bidding = new(Hex(0x7A3B26), Hex(0x3A2116), Hex(0xE7B77A), Hex(0xF6E3C4), Hex(0xC9B193), Hex(0x241A12), Hex(0x5A4230), Hex(0x5C3F25), Hex(0x2B2119));
+        Claiming = new(Hex(0x4E6136), Hex(0x263019), Hex(0xC9DDA0), Hex(0xEEF5DC), Hex(0xB8C79C), Hex(0x1C2016), Hex(0x4E5A3A), Hex(0x3E4A2A), Hex(0x3A2C20));
+    }
 
     public static Vector4 SizeColor(int size) => size switch { 0 => Small, 1 => Medium, 2 => Large, _ => Muted };
 
@@ -100,21 +181,23 @@ public static class Theme
     }
 
     // ── style for stock widgets (tooltips, inputs, checkboxes, scrollbars) ──
-    private static readonly (ImGuiCol, Vector4)[] Colors =
-    {
+    private static (ImGuiCol, Vector4)[] Colors() =>
+    [
         (ImGuiCol.WindowBg, Base), (ImGuiCol.ChildBg, new Vector4(0, 0, 0, 0)), (ImGuiCol.PopupBg, Panel),
         (ImGuiCol.Border, Line), (ImGuiCol.Text, Text), (ImGuiCol.TextDisabled, Faint),
-        (ImGuiCol.FrameBg, Hex(0x120D09)), (ImGuiCol.FrameBgHovered, Hex(0x1C1510)), (ImGuiCol.FrameBgActive, Hex(0x241A12)),
+        (ImGuiCol.FrameBg, FrameBg), (ImGuiCol.FrameBgHovered, FrameHover), (ImGuiCol.FrameBgActive, FrameActive),
         (ImGuiCol.TitleBg, HeaderBg), (ImGuiCol.TitleBgActive, HeaderBg), (ImGuiCol.TitleBgCollapsed, HeaderBg),
         (ImGuiCol.CheckMark, Accent), (ImGuiCol.SliderGrab, Accent), (ImGuiCol.SliderGrabActive, AccentPressed),
-        (ImGuiCol.Button, RowSelected), (ImGuiCol.ButtonHovered, Hex(0x33261A)), (ImGuiCol.ButtonActive, Hex(0x3D2D20)),
+        (ImGuiCol.Button, RowSelected), (ImGuiCol.ButtonHovered, ButtonHover), (ImGuiCol.ButtonActive, ButtonActive),
         (ImGuiCol.Header, RowSelected), (ImGuiCol.HeaderHovered, RowHover), (ImGuiCol.HeaderActive, RowSelected),
         (ImGuiCol.Separator, Line), (ImGuiCol.SeparatorHovered, Rule), (ImGuiCol.SeparatorActive, Accent),
-        (ImGuiCol.ScrollbarBg, new Vector4(0, 0, 0, 0)), (ImGuiCol.ScrollbarGrab, Hex(0x3A2B1E)),
-        (ImGuiCol.ScrollbarGrabHovered, Hex(0x4A3828)), (ImGuiCol.ScrollbarGrabActive, Rule),
-        (ImGuiCol.ResizeGrip, Hex(0x3A2B1E, 0.6f)), (ImGuiCol.ResizeGripHovered, Rule), (ImGuiCol.ResizeGripActive, Accent),
-        (ImGuiCol.TextSelectedBg, Hex(0xD9A86C, 0.35f)), (ImGuiCol.NavHighlight, Accent),
-    };
+        (ImGuiCol.ScrollbarBg, new Vector4(0, 0, 0, 0)), (ImGuiCol.ScrollbarGrab, Line),
+        (ImGuiCol.ScrollbarGrabHovered, Rule), (ImGuiCol.ScrollbarGrabActive, Accent),
+        (ImGuiCol.ResizeGrip, Line with { W = 0.6f }), (ImGuiCol.ResizeGripHovered, Rule), (ImGuiCol.ResizeGripActive, Accent),
+        (ImGuiCol.TextSelectedBg, Accent with { W = 0.35f }), (ImGuiCol.NavHighlight, Accent),
+    ];
+
+    private static int pushedColors;
 
     private static readonly (ImGuiStyleVar, float)[] FloatVars =
     {
@@ -125,7 +208,9 @@ public static class Theme
 
     public static void PushStyle(bool fullBleed)
     {
-        foreach (var (key, color) in Colors) ImGui.PushStyleColor(key, color);
+        var colors = Colors();
+        foreach (var (key, color) in colors) ImGui.PushStyleColor(key, color);
+        pushedColors = colors.Length;
         foreach (var (key, value) in FloatVars) ImGui.PushStyleVar(key, value);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, fullBleed ? Vector2.Zero : new Vector2(20, 18) * ImGuiHelpers.GlobalScale);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(10, 6) * ImGuiHelpers.GlobalScale);
@@ -135,7 +220,7 @@ public static class Theme
     public static void PopStyle()
     {
         ImGui.PopStyleVar(FloatVars.Length + 3);
-        ImGui.PopStyleColor(Colors.Length);
+        ImGui.PopStyleColor(pushedColors);
     }
 
     // ── cards ──
@@ -341,10 +426,9 @@ public static class Theme
         var d = ImGui.GetWindowDrawList();
         var claiming = status is { Phase: LottoPhase.Results };
         var known = status != null;
-        var (fill, track, ring, text, sub, bg, edge) = claiming
-            ? (MossFill, MossTrack, MossRing, MossText, MossSub, MossBg, MossEdge)
-            : (ClayFill, ClayTrack, ClayRing, ClayText, ClaySub, ClayBg, ClayEdge);
-        if (!known) (fill, ring) = (Hex(0x4A3B2E), Faint);
+        var pc = claiming ? Claiming : Bidding;
+        var (fill, track, ring, text, sub, bg, edge) = (pc.Fill, pc.Track, pc.Ring, pc.Text, pc.Sub, pc.Bg, pc.Edge);
+        if (!known) (fill, ring) = (Line, Faint);
 
         var size = SealSize(status);
         d.AddRectFilled(pos, pos + size, U(bg), size.Y / 2f);
@@ -391,7 +475,7 @@ public static class Theme
         var size = CycleSize;
         var claiming = status is { Phase: LottoPhase.Results };
         var bidColor = Accent;
-        var claimColor = MossRing;
+        var claimColor = Claiming.Ring;
 
         string leftLabel = "Bidding", rightLabel = "Claiming";
         if (status is { } st)
@@ -410,9 +494,9 @@ public static class Theme
         var gap = 4f * S;
         var bidW = (size.X - gap) * 5f / 9f;
         var claimX = pos.X + bidW + gap;
-        d.AddRectFilled(new Vector2(pos.X, barY), new Vector2(pos.X + bidW, barY + barH), U(claiming ? Hex(0x3A2C20) : Hex(0x5C3F25)), 2f * S);
-        d.AddRectFilled(new Vector2(claimX, barY), new Vector2(pos.X + size.X, barY + barH), U(claiming ? Hex(0x3E4A2A) : Hex(0x2B2119)), 2f * S);
-        if (!claiming) d.AddRect(new Vector2(claimX, barY), new Vector2(pos.X + size.X, barY + barH), U(Hex(0x4A3828)), 2f * S);
+        d.AddRectFilled(new Vector2(pos.X, barY), new Vector2(pos.X + bidW, barY + barH), U(claiming ? Claiming.BarIdle : Bidding.BarActive), 2f * S);
+        d.AddRectFilled(new Vector2(claimX, barY), new Vector2(pos.X + size.X, barY + barH), U(claiming ? Claiming.BarActive : Bidding.BarIdle), 2f * S);
+        if (!claiming) d.AddRect(new Vector2(claimX, barY), new Vector2(pos.X + size.X, barY + barH), U(Line), 2f * S);
 
         if (status is not { } s) return;
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();

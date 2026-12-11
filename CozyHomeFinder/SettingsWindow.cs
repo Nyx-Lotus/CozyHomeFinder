@@ -88,6 +88,34 @@ public sealed class SettingsWindow : Window
 
         Gap();
 
+        // ── Theme ──
+        Heading("Theme");
+        var firstTheme = true;
+        foreach (var palette in Palette.All)
+        {
+            Theme.Flow(Theme.TabWidth(palette.Name) + 22 * S, 18 * S, firstTheme);
+            firstTheme = false;
+            // A swatch of the theme's accent on its base, then the name as a tab.
+            var p = ImGui.GetCursorScreenPos();
+            var h = Theme.Measure(Theme.TabFont, "A").Y;
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddCircleFilled(p + new Vector2(7 * S, h / 2f), 7 * S, Theme.U(palette.Base), 16);
+            dl.AddCircleFilled(p + new Vector2(7 * S, h / 2f), 4 * S, Theme.U(palette.Accent), 16);
+            dl.AddCircle(p + new Vector2(7 * S, h / 2f), 7 * S, Theme.U(palette.Line), 16, S);
+            ImGui.Dummy(new Vector2(18 * S, h));
+            ImGui.SameLine(0, 4 * S);
+            if (Theme.Tab(palette.Name, Theme.Current == palette, $"theme-{palette.Name}"))
+            {
+                config.ThemeName = palette.Name;
+                Theme.Apply(palette);
+                config.Save();
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(palette.Blurb);
+        }
+        Note("The same six themes as CozyMarket.", Theme.Faint);
+
+        Gap();
+
         // ── Indicator ──
         Heading("Lottery period indicator");
         if (Theme.Tab("Seal", config.PhaseStyle == PhaseStyle.Seal, "style-seal")) { config.PhaseStyle = PhaseStyle.Seal; config.Save(); }

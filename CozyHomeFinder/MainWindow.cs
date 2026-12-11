@@ -467,7 +467,7 @@ public sealed class MainWindow : Window, IDisposable
             d.AddRectFilled(paperPos + new Vector2(0, 2 * i) * S, paperPos + new Vector2(paperW, paperH) + new Vector2(0, 2 * i) * S, Theme.U(new Vector4(0, 0, 0, 0.18f)), 6f * S);
         d.AddRectFilled(paperPos, paperPos + new Vector2(paperW, paperH), Theme.U(Theme.Paper), 5f * S);
         var mapPos = paperPos + new Vector2(inset, inset);
-        d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.Hex(0x3A2C1F)));
+        d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.MapBg));
 
         if (pins.Length >= 60) DrawWard(paissa, plot, pins, mapPos, side);
         else Theme.TextAt(Theme.Body, mapPos + new Vector2(10, 10) * S, Theme.Warn, "No map data for this district.");
@@ -513,7 +513,7 @@ public sealed class MainWindow : Window, IDisposable
             var texture = Plugin.Textures.GetFromGame(mapPath).GetWrapOrEmpty();
             d.AddImage(texture.Handle, mapPos, mapPos + new Vector2(side), min / 2048f, max / 2048f);
             // Warm the map towards the palette so it reads as a print, not a screenshot.
-            d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.Hex(0x2A1A0E, 0.28f)));
+            d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.MapTint));
         }
 
         var openHere = paissa.Snapshot
@@ -540,11 +540,11 @@ public sealed class MainWindow : Window, IDisposable
                     var ls = ImGui.CalcTextSize(label);
                     d.AddText(p - ls / 2f, Theme.U(Theme.Ink), label);
                     if (number == plot.PlotNumber)
-                        d.AddCircle(p, radius + 5 * S, Theme.U(Theme.ClayText), 32, 2.5f * S);
+                        d.AddCircle(p, radius + 5 * S, Theme.U(Theme.Text), 32, 2.5f * S);
                 }
                 else
                 {
-                    d.AddCircleFilled(p, radius * 0.45f, Theme.U(Theme.Hex(0x1A120B, 0.7f)), 12);
+                    d.AddCircleFilled(p, radius * 0.45f, Theme.U(Theme.PinHole), 12);
                 }
                 if (ImGui.IsWindowHovered() && Vector2.Distance(mouse, p) <= radius + 2f)
                 {
