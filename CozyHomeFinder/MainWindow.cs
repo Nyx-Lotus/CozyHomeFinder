@@ -185,17 +185,17 @@ public sealed class MainWindow : Window, IDisposable
         var ix = winPos.X + winSize.X - pad - 34 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         if (Theme.IconButton(FontAwesomeIcon.Times.ToIconString(), "close", "Close")) IsOpen = false;
-        ix -= 40 * S;
+        ix -= 46 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         if (Theme.IconButton(FontAwesomeIcon.Cog.ToIconString(), "settings", "Settings")) plugin.OpenSettings();
-        ix -= 40 * S;
+        ix -= 46 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         if (Theme.IconButton(FontAwesomeIcon.Map.ToIconString(), "map", Config.ShowMap ? "Hide the ward map" : "Show the ward map"))
         {
             Config.ShowMap = !Config.ShowMap;
             Config.Save();
         }
-        ix -= 40 * S;
+        ix -= 46 * S;
         ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
         var canRefresh = paissa.WorldId != 0 && paissa.CanRefresh;
         if (Theme.IconButton(FontAwesomeIcon.SyncAlt.ToIconString(), "refresh",
