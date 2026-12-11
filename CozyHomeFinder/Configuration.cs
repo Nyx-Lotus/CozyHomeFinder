@@ -40,5 +40,14 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Colour theme, by name: one of CozyMarket's six (Espresso, Nyx, Aurum, Plum, Aether, Miku).</summary>
     public string ThemeName { get; set; } = "Espresso";
 
+    /// <summary>The theme's effects version (CozyMarket's glows, glass cards and button finish) or its plain one.</summary>
+    public bool ThemeEffects { get; set; } = true;
+
+    /// <summary>Stops every animation: backdrop drift, steam, motes, travelling lights and the pulse.</summary>
+    public bool ReduceMotion { get; set; }
+
+    /// <summary>Draw every theme's backdrop glows as one smooth gradient (Espresso always does).</summary>
+    public bool SmoothGlows { get; set; }
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

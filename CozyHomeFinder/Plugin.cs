@@ -34,6 +34,9 @@ public sealed class Plugin : IDalamudPlugin
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         Theme.LoadFonts();
         Theme.Apply(Palette.Find(Config.ThemeName));
+        Effects.Enabled = Config.ThemeEffects;
+        Effects.ReduceMotion = Config.ReduceMotion;
+        Effects.SmoothGlows = Config.SmoothGlows;
         Group = new GroupTravel(this);
         mainWindow = new MainWindow(this);
         settingsWindow = new SettingsWindow(this);

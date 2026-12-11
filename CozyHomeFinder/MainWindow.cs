@@ -144,8 +144,18 @@ public sealed class MainWindow : Window, IDisposable
         var d = ImGui.GetWindowDrawList();
         var top = winPos;
         var bottom = winPos + new Vector2(winSize.X, headerH);
-        d.AddRectFilled(top, bottom, Theme.U(Theme.HeaderBg), 14f * S, ImDrawFlags.RoundCornersTop);
-        d.AddLine(new Vector2(top.X, bottom.Y), bottom, Theme.U(Theme.Line), S);
+        if (Effects.Enabled)
+        {
+            // The backdrop's glows show through a translucent header; a travelling light runs along its lower edge.
+            Effects.Backdrop(winPos, winPos + winSize, 14f * S);
+            d.AddRectFilled(top, bottom, Theme.U(Theme.HeaderBg, 0.72f), 14f * S, ImDrawFlags.RoundCornersTop);
+            Effects.LightLine(new Vector2(top.X + pad, bottom.Y), new Vector2(bottom.X - pad, bottom.Y), 0.9f, 0.05f);
+        }
+        else
+        {
+            d.AddRectFilled(top, bottom, Theme.U(Theme.HeaderBg), 14f * S, ImDrawFlags.RoundCornersTop);
+            d.AddLine(new Vector2(top.X, bottom.Y), bottom, Theme.U(Theme.Line), S);
+        }
 
         var titlePos = winPos + new Vector2(pad, 20 * S);
         var titleSize = Theme.TextAt(Theme.Title, titlePos, Theme.Text, "CozyHomeFinder");
@@ -155,6 +165,12 @@ public sealed class MainWindow : Window, IDisposable
         {
             x += Theme.Tracked(new Vector2(x, subY), $"{paissa.WorldName} · {paissa.Snapshot.Count} open · {shown.Count} shown · ", Theme.Muted);
             var statusColor = paissa.Live ? Theme.Live : Theme.Warn;
+            if (Effects.Enabled && paissa.Live)
+            {
+                // A breathing dot ahead of "Live".
+                Effects.Pulse(new Vector2(x + 4 * S, subY + 7 * S), Theme.Live, 3);
+                x += 14 * S;
+            }
             var w = Theme.Tracked(new Vector2(x, subY), paissa.Live ? "Live" : paissa.Status, statusColor);
             if (paissa.LastError != null && ImGui.IsMouseHoveringRect(new Vector2(x, subY), new Vector2(x + w, subY + 14 * S)))
                 ImGui.SetTooltip(paissa.LastError);

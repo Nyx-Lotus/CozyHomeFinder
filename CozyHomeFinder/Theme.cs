@@ -19,6 +19,8 @@ public static class Theme
     public static Vector4 Base { get; private set; }
     public static Vector4 HeaderBg { get; private set; }
     public static Vector4 Panel { get; private set; }
+    /// <summary>The translucent card colour the effects versions use, so the backdrop glows show through.</summary>
+    public static Vector4 Surface { get; private set; }
     public static Vector4 Line { get; private set; }
     public static Vector4 Rule { get; private set; }
     public static Vector4 Dash { get; private set; }
@@ -71,6 +73,7 @@ public static class Theme
         Base = p.Base;
         HeaderBg = p.Rail;
         Panel = panel;
+        Surface = p.Surface;
         Line = p.Line;
         Rule = Mix(p.Line, p.Text, 0.18f);
         Dash = Mix(p.Line, panel, 0.35f);
@@ -112,7 +115,7 @@ public static class Theme
     /// <summary>The hand-tuned espresso set from the Ledger &amp; Seal mockup: clay seal while bidding, moss while claiming.</summary>
     private static void ApplyEspresso()
     {
-        Base = Hex(0x17110C); HeaderBg = Hex(0x1D1610); Panel = Hex(0x211810); Line = Hex(0x3A2B1E);
+        Base = Hex(0x17110C); HeaderBg = Hex(0x1D1610); Panel = Hex(0x211810); Surface = Hex(0x211810, 0.84f); Line = Hex(0x3A2B1E);
         Rule = Hex(0x5A4230); Dash = Hex(0x33261A); RowHover = Hex(0x221911); RowSelected = Hex(0x2A1E14);
         Text = Hex(0xF1E4CD); Numeral = Hex(0xE7C9A0); Muted = Hex(0xB39C7E); Faint = Hex(0x8E7962);
         Accent = Hex(0xD9A86C); AccentHover = Hex(0xE6B984); AccentPressed = Hex(0xC39256); Ink = Hex(0x1A120B);
@@ -237,9 +240,10 @@ public static class Theme
         ImGui.PopStyleVar();
         var min = ImGui.GetWindowPos();
         var max = min + ImGui.GetWindowSize();
+        var r = 14f * S;
+        if (Effects.Enabled) { Effects.Panel(min, max, r); return open; }
         var d = ImGui.GetWindowDrawList();
         d.PushClipRect(min, max, false);
-        var r = 14f * S;
         d.AddRectFilled(min, max, U(Panel), r);
         d.AddRect(min, max, U(Line), r, ImDrawFlags.None, S);
         d.AddLine(min + new Vector2(r, 1), new Vector2(max.X - r, min.Y + 1), U(Text, 0.07f), S);
@@ -335,8 +339,17 @@ public static class Theme
         var stamp = Stamps.TryGetValue(id, out var at) ? Now - at : 99f;
         var dip = stamp < 0.18f ? 1f - 0.06f * MathF.Sin(stamp / 0.18f * MathF.PI) : 1f;
         var half = size / 2f * dip;
-        var fill = held ? AccentPressed : hovered ? AccentHover : Accent;
-        d.AddRectFilled(center - half, center + half, U(fill), half.Y);
+        if (Effects.Enabled)
+        {
+            // CozyMarket's finish: halo, gloss, hover sheen and press tint, eased.
+            var state = Effects.Animate(ImGui.GetID(id), hovered, null, held);
+            Effects.PrimaryFinish(state, center - half, center + half, half.Y, hovered);
+        }
+        else
+        {
+            var fill = held ? AccentPressed : hovered ? AccentHover : Accent;
+            d.AddRectFilled(center - half, center + half, U(fill), half.Y);
+        }
 
         if (stamp < 0.55f)
         {

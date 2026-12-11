@@ -22,6 +22,8 @@ public sealed class SettingsWindow : Window
     private static float S => Theme.S;
     private static float Width => 600f * S;
 
+    private static string ThemeLabel(Palette palette, bool effects) => effects ? palette.Name : $"{palette.Name} (plain)";
+
     private static void Heading(string text)
     {
         var size = Theme.TextAt(Theme.Heading, ImGui.GetCursorScreenPos(), Theme.Text, text);
@@ -46,6 +48,13 @@ public sealed class SettingsWindow : Window
     public override void Draw()
     {
         using var font = Theme.Body.Push();
+        if (Effects.Enabled)
+        {
+            // Below the title bar, so its caption and close button stay readable.
+            var titleH = ImGui.GetCursorStartPos().Y - ImGui.GetStyle().WindowPadding.Y;
+            var min = ImGui.GetWindowPos() + new Vector2(0, Math.Max(0, titleH));
+            Effects.Backdrop(min, ImGui.GetWindowPos() + ImGui.GetWindowSize(), 14f * S);
+        }
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Width);
         var config = plugin.Config;
         var example = new OpenPlot { DistrictId = 979, WardNumber = 4, PlotNumber = 11, Size = 0 };
@@ -57,7 +66,7 @@ public sealed class SettingsWindow : Window
         ImGui.Dummy(new Vector2(1, 4 * S));
 
         var group = config.GroupTravel;
-        if (ImGui.Checkbox("Group travel", ref group))
+        if (Effects.Toggle("Group travel##group", ref group))
         {
             config.GroupTravel = group;
             config.Save();
@@ -90,29 +99,61 @@ public sealed class SettingsWindow : Window
 
         // ── Theme ──
         Heading("Theme");
-        var firstTheme = true;
-        foreach (var palette in Palette.All)
+        ImGui.SetNextItemWidth(320 * S);
+        if (ImGui.BeginCombo("##theme", ThemeLabel(Theme.Current, Effects.Enabled)))
         {
-            Theme.Flow(Theme.TabWidth(palette.Name) + 22 * S, 18 * S, firstTheme);
-            firstTheme = false;
-            // A swatch of the theme's accent on its base, then the name as a tab.
-            var p = ImGui.GetCursorScreenPos();
-            var h = Theme.Measure(Theme.TabFont, "A").Y;
-            var dl = ImGui.GetWindowDrawList();
-            dl.AddCircleFilled(p + new Vector2(7 * S, h / 2f), 7 * S, Theme.U(palette.Base), 16);
-            dl.AddCircleFilled(p + new Vector2(7 * S, h / 2f), 4 * S, Theme.U(palette.Accent), 16);
-            dl.AddCircle(p + new Vector2(7 * S, h / 2f), 7 * S, Theme.U(palette.Line), 16, S);
-            ImGui.Dummy(new Vector2(18 * S, h));
-            ImGui.SameLine(0, 4 * S);
-            if (Theme.Tab(palette.Name, Theme.Current == palette, $"theme-{palette.Name}"))
+            foreach (var effects in new[] { true, false })
             {
-                config.ThemeName = palette.Name;
-                Theme.Apply(palette);
+                if (!effects) ImGui.Separator();
+                foreach (var palette in Palette.All)
+                {
+                    var selected = Theme.Current == palette && Effects.Enabled == effects;
+                    // A swatch of the theme's accent on its base, ahead of the name.
+                    var p = ImGui.GetCursorScreenPos();
+                    var h = ImGui.GetTextLineHeight();
+                    if (ImGui.Selectable($"      {ThemeLabel(palette, effects)}##{palette.Name}{effects}", selected))
+                    {
+                        config.ThemeName = palette.Name;
+                        config.ThemeEffects = effects;
+                        Theme.Apply(palette);
+                        Effects.Enabled = effects;
+                        config.Save();
+                    }
+                    if (ImGui.IsItemHovered())
+                        ImGui.SetTooltip(effects ? $"{palette.Blurb}, with CozyMarket's glows, glass cards and button effects" : $"{palette.Blurb}, flat with no effects");
+                    if (selected) ImGui.SetItemDefaultFocus();
+                    var dl = ImGui.GetWindowDrawList();
+                    var c = p + new Vector2(9 * S, h / 2f);
+                    dl.AddCircleFilled(c, 7 * S, Theme.U(palette.Base), 16);
+                    dl.AddCircleFilled(c, 4 * S, Theme.U(palette.Accent), 16);
+                    dl.AddCircle(c, 7 * S, Theme.U(palette.Line), 16, S);
+                }
+            }
+            ImGui.EndCombo();
+        }
+        Note("CozyMarket's six themes, each with its effects or plain.", Theme.Faint);
+
+        if (Effects.Enabled)
+        {
+            var reduce = config.ReduceMotion;
+            if (Effects.Toggle("Reduce motion##reduce", ref reduce))
+            {
+                config.ReduceMotion = reduce;
+                Effects.ReduceMotion = reduce;
                 config.Save();
             }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(palette.Blurb);
+            if (!Theme.Current.Steam)
+            {
+                var smooth = config.SmoothGlows;
+                if (Effects.Toggle("Smooth glows##smooth", ref smooth))
+                {
+                    config.SmoothGlows = smooth;
+                    Effects.SmoothGlows = smooth;
+                    config.Save();
+                }
+                Note("Draws the backdrop glows as one gradient. Turn on if you see colour banding in them.", Theme.Faint);
+            }
         }
-        Note("The same six themes as CozyMarket.", Theme.Faint);
 
         Gap();
 
