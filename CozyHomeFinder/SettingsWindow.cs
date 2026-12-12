@@ -164,7 +164,7 @@ public sealed class SettingsWindow : Window
         d.ChannelsSetCurrent(0);
         var min = start;
         var max = new Vector2(start.X + width, bottom);
-        if (Effects.Enabled) Effects.Panel(min, max, 14f * S);
+        if (Effects.Enabled) Effects.Panel(min, max, 14f * S, clipToParent: true);
         else
         {
             d.AddRectFilled(min, max, Theme.U(Theme.Panel), 14f * S);

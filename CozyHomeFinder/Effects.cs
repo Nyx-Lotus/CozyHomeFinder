@@ -159,10 +159,12 @@ public static class Effects
     // ───────────── surfaces ─────────────
 
     /// <summary>A glass card: the theme's translucent surface, light catching the top edge and fading down, a fine rim.</summary>
-    public static void Panel(Vector2 min, Vector2 max, float rounding)
+    /// <param name="clipToParent">Keep the panel inside what the current window shows. Cards drawn inside a scrolling
+    /// region need this, or the parts scrolled out of view paint over whatever is outside it.</param>
+    public static void Panel(Vector2 min, Vector2 max, float rounding, bool clipToParent = false)
     {
         var d = ImGui.GetWindowDrawList();
-        d.PushClipRect(min, max, false);
+        d.PushClipRect(min, max, clipToParent);
         d.AddRectFilled(min, max, C(Theme.Surface), rounding);
         var gleam = P.Secondary;
         d.AddRectFilledMultiColor(min + new Vector2(rounding * 0.5f, 1), new Vector2(max.X - rounding * 0.5f, min.Y + 26 * S),
