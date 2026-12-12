@@ -17,6 +17,8 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] public static IChatGui Chat { get; private set; } = null!;
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
+    [PluginService] public static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
+    [PluginService] public static IObjectTable Objects { get; private set; } = null!;
 
     private const string Command = "/homefinder";
     private const string ShortCommand = "/chf";
@@ -25,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
     public PaissaClient Paissa { get; } = new();
     public WindowSystem Windows { get; } = new("CozyHomeFinder");
     public GroupTravel Group { get; }
+    public Bids Bids { get; }
     private readonly MainWindow mainWindow;
     private readonly SettingsWindow settingsWindow;
     private uint trackedWorld = uint.MaxValue;
@@ -38,6 +41,7 @@ public sealed class Plugin : IDalamudPlugin
         Effects.ReduceMotion = Config.ReduceMotion;
         Effects.SmoothGlows = Config.SmoothGlows;
         Group = new GroupTravel(this);
+        Bids = new Bids(this);
         mainWindow = new MainWindow(this);
         settingsWindow = new SettingsWindow(this);
         Windows.AddWindow(mainWindow);
@@ -94,7 +98,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         var district = HousingData.Get(plot.DistrictId);
         return template
-            .Replace("{world}", Paissa.WorldName)
+            .Replace("{world}", plot.WorldName ?? Paissa.WorldName)
             .Replace("{district}", district?.LifestreamName ?? "")
             .Replace("{ward}", (plot.WardNumber + 1).ToString())
             .Replace("{plot}", (plot.PlotNumber + 1).ToString())
@@ -130,6 +134,7 @@ public sealed class Plugin : IDalamudPlugin
         Windows.RemoveAllWindows();
         mainWindow.Dispose();
         Group.Dispose();
+        Bids.Dispose();
         Paissa.Dispose();
         Theme.DisposeFonts();
     }

@@ -397,7 +397,7 @@ public static class Theme
     }
 
     /// <summary>Small round icon button in the Dalamud icon font.</summary>
-    public static bool IconButton(string icon, string id, string tooltip)
+    public static bool IconButton(string icon, string id, string tooltip, bool active = false)
     {
         var size = new Vector2(34, 34) * S;
         var pos = ImGui.GetCursorScreenPos();
@@ -408,7 +408,7 @@ public static class Theme
         using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
         {
             var ts = ImGui.CalcTextSize(icon);
-            d.AddText(pos + (size - ts) / 2f, U(hovered ? Text : Muted), icon);
+            d.AddText(pos + (size - ts) / 2f, U(active ? Accent : hovered ? Text : Muted), icon);
         }
         if (hovered) ImGui.SetTooltip(tooltip);
         return clicked;

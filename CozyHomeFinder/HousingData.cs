@@ -6,7 +6,8 @@ namespace CozyHomeFinder;
 public sealed record District(int TerritoryId, string Name, string Short, string LifestreamName);
 
 /// <summary>Where a plot sits on its ward map, in map texture pixels (the texture is 2048 x 2048).</summary>
-public readonly record struct PlotPin(Vector2 Pixel, uint MapId, string MapPath);
+/// <param name="World">The plot's position in the ward (X, Z), for finding the plot you're standing at.</param>
+public readonly record struct PlotPin(Vector2 Pixel, uint MapId, string MapPath, Vector2 World);
 
 /// <summary>Static housing facts: the five districts and every plot's position on its ward map.</summary>
 public static class HousingData
@@ -51,7 +52,7 @@ public static class HousingData
                     var px = (marker.X + map.OffsetX) * scale + 1024f;
                     var py = (marker.Z + map.OffsetY) * scale + 1024f;
                     var id = map.Id.ExtractText();
-                    list.Add(new PlotPin(new Vector2(px, py), marker.Map.RowId, MapTexturePath(id)));
+                    list.Add(new PlotPin(new Vector2(px, py), marker.Map.RowId, MapTexturePath(id), new Vector2(marker.X, marker.Z)));
                 }
                 result = list.ToArray();
             }

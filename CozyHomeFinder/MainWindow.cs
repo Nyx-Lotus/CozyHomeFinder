@@ -228,12 +228,13 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawList(PaissaClient paissa)
     {
+        DrawYourBids(paissa);
         DrawFilters();
         ImGui.Dummy(new Vector2(1, 6 * S));
 
         var pos = ImGui.GetCursorScreenPos();
         var width = ImGui.GetContentRegionAvail().X;
-        var goW = 84f * S;
+        var goW = 124f * S;
         var colW = width - goW;
         var totalWeight = Columns.Sum(c => c.Weight);
         var xs = new float[Columns.Length];
@@ -318,8 +319,18 @@ public sealed class MainWindow : Window, IDisposable
             ImGui.SetTooltip(RowTooltip(plot));
         }
 
+        // Bookmark: mark or unmark this plot as the logged-in character's bid for this period.
+        var mine = plugin.Bids.IsMine(plot);
+        ImGui.SetCursorScreenPos(pos + new Vector2(width - goW + 4 * S, (rowH - 34 * S) / 2f));
+        if (Theme.IconButton(FontAwesomeIcon.Bookmark.ToIconString(), $"bid{plot.Key}",
+                mine ? "Your bid this period. Click to unmark." : "Mark as your bid this period", mine))
+        {
+            if (mine && plugin.Bids.Mine is { } b) plugin.Bids.Unmark(b);
+            else plugin.Bids.Mark(plot, automatic: false);
+        }
+
         var pill = new Vector2(68, 34) * S;
-        ImGui.SetCursorScreenPos(pos + new Vector2(width - goW + (goW - pill.X) / 2f, (rowH - pill.Y) / 2f));
+        ImGui.SetCursorScreenPos(pos + new Vector2(width - pill.X - 6 * S, (rowH - pill.Y) / 2f));
         if (Theme.Pill($"go{plot.Key}", "Go", pill))
         {
             selected = plot.Key;
@@ -333,6 +344,66 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         ImGui.SetCursorScreenPos(pos + new Vector2(0, rowH));
+    }
+
+    /// <summary>
+    /// This period's bids across your characters, pinned above the filters so they stay in view whatever the list shows,
+    /// with the bid count (live while PaissaDB lists the plot, last known after) and Go to check the result at the placard.
+    /// </summary>
+    private void DrawYourBids(PaissaClient paissa)
+    {
+        var bids = plugin.Bids.Current;
+        if (bids.Count == 0) return;
+        var width = ImGui.GetContentRegionAvail().X;
+        Theme.Tracked(ImGui.GetCursorScreenPos(), claimingNow ? "Your bids · check results at the placard" : "Your bids", Theme.Muted, 1.6f);
+        ImGui.Dummy(new Vector2(1, 20 * S));
+
+        var d = ImGui.GetWindowDrawList();
+        foreach (var bid in bids)
+        {
+            var pos = ImGui.GetCursorScreenPos();
+            var rowH = 44f * S;
+            var plot = paissa.Snapshot.FirstOrDefault(p => p.Key == bid.Key && bid.WorldId == paissa.WorldId) ?? bid.AsPlot();
+            var isSelected = selected == bid.Key;
+            var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - 160 * S, rowH));
+            var bg = isSelected ? Theme.RowSelected : hovered ? Theme.RowHover : Theme.FrameBg;
+            d.AddRectFilled(pos, pos + new Vector2(width, rowH), Theme.U(bg, 0.85f), 10 * S);
+            d.AddRect(pos, pos + new Vector2(width, rowH), Theme.U(Theme.Accent, 0.55f), 10 * S, ImDrawFlags.None, S);
+
+            var district = HousingData.Get(bid.DistrictId)?.Name.Replace("The ", "") ?? "?";
+            var title = $"{district} · ward {bid.Ward + 1} · plot {bid.Plot + 1}";
+            var size = bid.Size >= 0 ? HousingData.SizeName(bid.Size) : "";
+            var bidsText = bid.Entries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : "bids unknown";
+            var sub = string.Join(" · ", new[] { size, bidsText, bid.CharacterName, bid.WorldId != paissa.WorldId ? bid.WorldName : "" }.Where(x => x.Length > 0));
+            var titleH = Theme.Measure(Theme.Body, title).Y;
+            var subH = Theme.Measure(Theme.Label, sub).Y;
+            var ty = pos.Y + (rowH - titleH - subH - 2 * S) / 2f;
+            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+                d.AddText(new Vector2(pos.X + 12 * S, pos.Y + (rowH - ImGui.GetTextLineHeight()) / 2f), Theme.U(Theme.Accent), FontAwesomeIcon.Bookmark.ToIconString());
+            Theme.TextAt(Theme.Body, new Vector2(pos.X + 36 * S, ty), Theme.Text, title);
+            Theme.TextAt(Theme.Label, new Vector2(pos.X + 36 * S, ty + titleH + 2 * S), Theme.Muted, sub);
+
+            ImGui.SetCursorScreenPos(pos);
+            if (ImGui.InvisibleButton($"bidrow{bid.CharacterId}{bid.Key}", new Vector2(width - 160 * S, rowH))) selected = bid.Key;
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                ImGui.SetTooltip((bid.Automatic ? "Marked when you entered at the placard" : "Marked by hand") + $" on {bid.BidAtUtc.ToLocalTime():g}");
+            }
+
+            ImGui.SetCursorScreenPos(pos + new Vector2(width - 150 * S, (rowH - 34 * S) / 2f));
+            if (Theme.IconButton(FontAwesomeIcon.Times.ToIconString(), $"unbid{bid.CharacterId}{bid.Key}", "Unmark this bid")) { plugin.Bids.Unmark(bid); break; }
+            var pill = new Vector2(100, 32) * S;
+            ImGui.SetCursorScreenPos(pos + new Vector2(width - pill.X - 6 * S, (rowH - pill.Y) / 2f));
+            if (Theme.Pill($"gobid{bid.CharacterId}{bid.Key}", claimingNow ? "Check" : "Go", pill))
+            {
+                selected = bid.Key;
+                plugin.SendGo(plot);
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
+            ImGui.SetCursorScreenPos(pos + new Vector2(0, rowH + 6 * S));
+        }
+        ImGui.Dummy(new Vector2(width, 8 * S));
     }
 
     private static string RowTooltip(OpenPlot p)
@@ -415,10 +486,14 @@ public sealed class MainWindow : Window, IDisposable
         string.Join(",", Config.HiddenDistricts.Order()),
         HashCode.Combine(Config.ShowSmall, Config.ShowMedium, Config.ShowLarge),
         HashCode.Combine(Config.ShowPrivate, Config.ShowFc, Config.OnlyBiddableNow),
-        sortColumn, sortAscending);
+        sortColumn, sortAscending, claimingNow);
+
+    /// <summary>True while the world is in its results (claiming) period, when no plot takes bids.</summary>
+    private bool claimingNow;
 
     private void RefreshShown(PaissaClient paissa)
     {
+        claimingNow = LotteryStatus.From(paissa.Snapshot) is { Phase: LottoPhase.Results };
         var hash = FilterHash();
         var hasPlots = paissa.Snapshot.Count > 0;
         // Re-ink the rules when the view changes or the first list arrives, not on every live update.
@@ -426,6 +501,7 @@ public sealed class MainWindow : Window, IDisposable
         hadPlots = hasPlots;
         if (paissa.Version == seenVersion && hash == seenFilterHash) return;
         seenVersion = paissa.Version;
+        plugin.Bids.Refresh(paissa.Snapshot, paissa.WorldId);
         seenFilterHash = hash;
 
         var q = paissa.Snapshot.Where(Passes);
@@ -452,7 +528,8 @@ public sealed class MainWindow : Window, IDisposable
         if (!sizeOk) return false;
         // A plot passes when any buyer type it allows is ticked.
         if (!((Config.ShowPrivate && p.AllowsIndividual) || (Config.ShowFc && p.AllowsFc))) return false;
-        if (Config.OnlyBiddableNow && !p.BiddableNow) return false;
+        // While the world is claiming nothing takes bids, so "Biddable now" keeps this period's plots in view instead.
+        if (Config.OnlyBiddableNow && !(p.BiddableNow || (claimingNow && p.LottoPhase == LottoPhase.Results))) return false;
         return true;
     }
 
@@ -460,7 +537,9 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawMap(PaissaClient paissa)
     {
-        var plot = selected is { } key ? paissa.Snapshot.FirstOrDefault(p => p.Key == key) : null;
+        var plot = selected is { } key
+            ? paissa.Snapshot.FirstOrDefault(p => p.Key == key) ?? plugin.Bids.Current.FirstOrDefault(b => b.Key == key)?.AsPlot()
+            : null;
         if (plot == null)
         {
             CenteredMessage(selected == null ? "Pick a plot to see its ward." : "That plot is no longer open.");

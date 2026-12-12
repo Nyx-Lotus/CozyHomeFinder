@@ -37,6 +37,8 @@ public sealed class OpenPlot
     public LottoPhase? LottoPhase { get; set; }
     public long? LottoPhaseUntil { get; set; }
 
+    /// <summary>Only set for a bid on another world; Go and the map use it instead of the tracked home world.</summary>
+    [JsonIgnore] public string? WorldName { get; set; }
     [JsonIgnore] public PlotKey Key => new(DistrictId, WardNumber, PlotNumber);
     [JsonIgnore] public bool IsLottery => PurchaseSystem.HasFlag(PurchaseSystem.Lottery);
     [JsonIgnore] public bool AllowsFc => PurchaseSystem.HasFlag(PurchaseSystem.FreeCompany);
