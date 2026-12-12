@@ -266,7 +266,9 @@ public sealed class MainWindow : Window, IDisposable
         if (ImGui.BeginChild("##rows", new Vector2(width, Math.Max(40 * S, ImGui.GetContentRegionAvail().Y)), false))
         {
             if (shown.Count == 0)
-                CenteredMessage(paissa.Snapshot.Count == 0 ? "No open plots loaded yet." : "No plots match these filters.");
+                CenteredMessage(paissa.Snapshot.Count == 0 ? "No open plots loaded yet."
+                    : claimingNow && Config.OnlyBiddableNow ? "Claiming period: no plots take bids until the next entry period."
+                    : "No plots match these filters.");
             else
             {
                 var rowsWidth = ImGui.GetContentRegionAvail().X;
@@ -374,7 +376,8 @@ public sealed class MainWindow : Window, IDisposable
             var title = $"{district} · ward {bid.Ward + 1} · plot {bid.Plot + 1}";
             var size = bid.Size >= 0 ? HousingData.SizeName(bid.Size) : "";
             var bidsText = bid.Entries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : "bids unknown";
-            var sub = string.Join(" · ", new[] { size, bidsText, bid.CharacterName, bid.WorldId != paissa.WorldId ? bid.WorldName : "" }.Where(x => x.Length > 0));
+            var number = bid.LotteryNumber is { } ln ? $"your number {ln}" : "";
+            var sub = string.Join(" · ", new[] { size, bidsText, number, bid.CharacterName, bid.WorldId != paissa.WorldId ? bid.WorldName : "" }.Where(x => x.Length > 0));
             var titleH = Theme.Measure(Theme.Body, title).Y;
             var subH = Theme.Measure(Theme.Label, sub).Y;
             var ty = pos.Y + (rowH - titleH - subH - 2 * S) / 2f;
@@ -388,7 +391,9 @@ public sealed class MainWindow : Window, IDisposable
             if (ImGui.IsItemHovered())
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                ImGui.SetTooltip((bid.Automatic ? "Marked when you entered at the placard" : "Marked by hand") + $" on {bid.BidAtUtc.ToLocalTime():g}");
+                ImGui.SetTooltip((bid.Confirmed ? "Read from the game's lottery status (/timers)"
+                                  : bid.Automatic ? "Marked when the lottery prompt opened at the placard" : "Marked by hand")
+                                 + $" on {bid.BidAtUtc.ToLocalTime():g}");
             }
 
             ImGui.SetCursorScreenPos(pos + new Vector2(width - 150 * S, (rowH - 34 * S) / 2f));
@@ -528,8 +533,7 @@ public sealed class MainWindow : Window, IDisposable
         if (!sizeOk) return false;
         // A plot passes when any buyer type it allows is ticked.
         if (!((Config.ShowPrivate && p.AllowsIndividual) || (Config.ShowFc && p.AllowsFc))) return false;
-        // While the world is claiming nothing takes bids, so "Biddable now" keeps this period's plots in view instead.
-        if (Config.OnlyBiddableNow && !(p.BiddableNow || (claimingNow && p.LottoPhase == LottoPhase.Results))) return false;
+        if (Config.OnlyBiddableNow && !p.BiddableNow) return false;
         return true;
     }
 
