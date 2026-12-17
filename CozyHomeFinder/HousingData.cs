@@ -65,6 +65,28 @@ public static class HousingData
         return result;
     }
 
+    public const uint MarketBoardIcon = 60570;
+    private static readonly Dictionary<uint, Vector2[]> Boards = new();
+
+    /// <summary>Market board spots on a map, in the same 2048-px texture space as the plot pins.</summary>
+    public static Vector2[] GetMarketBoards(uint mapId)
+    {
+        if (Boards.TryGetValue(mapId, out var cached)) return cached;
+        var result = Array.Empty<Vector2>();
+        try
+        {
+            if (Plugin.Data.GetExcelSheet<Map>().TryGetRow(mapId, out var map) &&
+                Plugin.Data.GetSubrowExcelSheet<MapMarker>().TryGetRow(map.MapMarkerRange, out var markers))
+                result = markers.Where(m => m.Icon == MarketBoardIcon).Select(m => new Vector2(m.X, m.Y)).ToArray();
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Warning(ex, $"Couldn't read market boards for map {mapId}");
+        }
+        Boards[mapId] = result;
+        return result;
+    }
+
     // "s1h1/01" -> "ui/map/s1h1/01/s1h101_m.tex"
     private static string MapTexturePath(string id) => $"ui/map/{id}/{id.Replace("/", "")}_m.tex";
 }

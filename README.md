@@ -4,7 +4,7 @@ A Dalamud plugin for scouting open housing plots on your character's home world 
 
 - Open plots come from [PaissaDB](https://github.com/zhudotexe/FFXIV_PaissaDB): a full fetch when the window opens, then live changes over its websocket while the window stays open.
 - Filters: district, size, private or FC bidding, and "biddable now" (hides plots in the results period or closed until the next entry period). Every column sorts.
-- A ward map beside the list shows the selected plot's ward (or subdivision) with its open plots pinned by size. Click a pin to select it.
+- A ward map beside the list shows the selected plot's whole ward (or subdivision), with its open plots pinned by size and its market boards marked. Click a pin to select it.
 - **Your bids**: CozyHomeFinder reads your entry from the game's own lottery status in /timers (plot and lottery number) when you open it, marks the plot when the lottery prompt opens at a placard, and the bookmark on any row marks or unmarks one by hand (English client). Bids stay pinned above the list through the results period, with their bid count and a button to go check the result.
 - The header shows whether the lottery is in its bidding (entry) or claiming (results) period, and how long is left.
 - **Go** takes you to the plot with [Lifestream](https://github.com/NightmareXIV/Lifestream).

@@ -2,6 +2,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.ManagedFontAtlas;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
 
 namespace CozyHomeFinder;
@@ -550,42 +551,23 @@ public sealed class MainWindow : Window, IDisposable
             return;
         }
 
-        // The map fills the whole card, edge to edge, with the plot's details laid over its foot.
+        // The map fills the whole card, edge to edge. The plot's details are already in the list beside it.
         var d = ImGui.GetWindowDrawList();
         var cardMin = ImGui.GetWindowPos() + new Vector2(1, 1);
         var cardMax = ImGui.GetWindowPos() + ImGui.GetWindowSize() - new Vector2(1, 1);
         var rounding = 13f * S;
         var pins = HousingData.GetPins(plot.DistrictId);
-        var district = HousingData.Get(plot.DistrictId);
-        var sub = plot.PlotNumber >= 30;
 
         d.PushClipRect(cardMin, cardMax, false);
         d.AddRectFilled(cardMin, cardMax, Theme.U(Theme.MapBg), rounding);
         if (pins.Length >= 60) DrawWard(paissa, plot, pins, cardMin, cardMax - cardMin, rounding);
         else Theme.TextAt(Theme.Body, cardMin + new Vector2(16, 16) * S, Theme.Warn, "No map data for this district.");
-
-        var caption = $"{district?.Name.Replace("The ", "")}, ward {plot.WardNumber + 1}{(sub ? " (subdivision)" : "")} · plot {plot.PlotNumber + 1}";
-        var bids = plot.LottoEntries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : plot.IsLottery ? "bids unknown" : "first come";
-        var details = $"{HousingData.SizeName(plot.Size)} · {plot.Price:N0} gil · {WhoText(plot).ToLowerInvariant()} · {bids} · seen {Ago(plot.LastUpdatedTime)}";
-        var captionH = Theme.Measure(Theme.Heading, caption).Y;
-        var detailsH = Theme.Measure(Theme.Label, details).Y;
-        var footH = captionH + detailsH + 34 * S;
-        // A scrim fading up from the bottom keeps the text readable over any part of the map.
-        var footTop = cardMax.Y - footH;
-        var clear = Theme.U(Theme.Base, 0f);
-        var dark = Theme.U(Theme.Base, 0.88f);
-        d.AddRectFilledMultiColor(new Vector2(cardMin.X, footTop - 24 * S), new Vector2(cardMax.X, footTop), clear, clear, dark, dark);
-        d.AddRectFilled(new Vector2(cardMin.X, footTop), cardMax, dark, rounding, ImDrawFlags.RoundCornersBottom);
-        Theme.TextAt(Theme.Heading, new Vector2(cardMin.X + 18 * S, footTop + 10 * S), Theme.Text, caption);
-        d.PushClipRect(new Vector2(cardMin.X, footTop), new Vector2(cardMax.X - 14 * S, cardMax.Y), true);
-        Theme.TextAt(Theme.Label, new Vector2(cardMin.X + 18 * S, footTop + 14 * S + captionH), Theme.Muted, details);
-        d.PopClipRect();
         d.PopClipRect();
     }
 
     /// <summary>
-    /// Draws the ward's map texture into a rectangle of any shape, cropped around the ward's 30 plots (plus room for the
-    /// details along the bottom), and pins the open plots on it.
+    /// Draws the ward's map texture into a rectangle of any shape, framed around the whole ward (its 30 plots and its
+    /// market boards), and pins the open plots and market boards on it.
     /// </summary>
     private void DrawWard(PaissaClient paissa, OpenPlot plot, PlotPin[] pins, Vector2 mapPos, Vector2 size, float rounding)
     {
@@ -594,16 +576,24 @@ public sealed class MainWindow : Window, IDisposable
         var first = sub ? 30 : 0;
         var half = pins.Skip(first).Take(30).ToArray();
 
-        var min = new Vector2(half.Min(x => x.Pixel.X), half.Min(x => x.Pixel.Y));
-        var max = new Vector2(half.Max(x => x.Pixel.X), half.Max(x => x.Pixel.Y));
-        const float padPx = 60f;
+        var boards = HousingData.GetMarketBoards(half.FirstOrDefault(x => x.MapId != 0).MapId);
+
+        var points = half.Select(x => x.Pixel).Concat(boards).ToArray();
+        var min = new Vector2(points.Min(x => x.X), points.Min(x => x.Y));
+        var max = new Vector2(points.Max(x => x.X), points.Max(x => x.Y));
+        // Pins mark the middle of each lot, and the houses spread well past them, so leave a generous margin.
+        const float padPx = 130f;
         min -= new Vector2(padPx);
-        max += new Vector2(padPx, padPx * 2.2f); // extra below, under the details scrim
+        max += new Vector2(padPx);
         // Widen whichever side is short so the crop matches the card's shape and the map isn't stretched.
         var aspect = size.X / Math.Max(1f, size.Y);
         var span = max - min;
         if (span.X / span.Y < aspect) span.X = span.Y * aspect; else span.Y = span.X / aspect;
+        // Never ask for more than the texture holds.
+        if (span.X > 2048f) span *= 2048f / span.X;
+        if (span.Y > 2048f) span *= 2048f / span.Y;
         var center = (min + max) / 2f;
+        center = Vector2.Clamp(center, span / 2f, new Vector2(2048f) - span / 2f);
         min = center - span / 2f;
         max = center + span / 2f;
         var scale = size.X / span.X;
@@ -624,6 +614,19 @@ public sealed class MainWindow : Window, IDisposable
 
         var mouse = ImGui.GetMousePos();
         var radius = Math.Max(8f, 12f * S);
+
+        // Market boards, under the plot pins.
+        var boardIcon = Plugin.Textures.GetFromGameIcon(new GameIconLookup(HousingData.MarketBoardIcon)).GetWrapOrEmpty();
+        var boardHalf = new Vector2(radius * 1.15f);
+        var boardHovered = false;
+        foreach (var board in boards)
+        {
+            var p = ToScreen(board);
+            d.AddCircleFilled(p, boardHalf.X + 2 * S, Theme.U(Theme.Base, 0.75f), 24);
+            d.AddImage(boardIcon.Handle, p - boardHalf, p + boardHalf);
+            if (ImGui.IsWindowHovered() && Vector2.Distance(mouse, p) <= boardHalf.X + 2f) boardHovered = true;
+        }
+
         OpenPlot? hovered = null;
         var hoveredNumber = -1;
         using (Theme.Label.Push())
@@ -634,15 +637,20 @@ public sealed class MainWindow : Window, IDisposable
                 var p = ToScreen(half[i].Pixel);
                 if (openHere.TryGetValue(number, out var open))
                 {
-                    var color = Theme.SizeColor(open.Size);
-                    if (open != plot && !Passes(open)) color = color with { W = 0.45f };
+                    var isPicked = number == plot.PlotNumber;
+                    var color = isPicked ? Theme.Accent : Theme.SizeColor(open.Size);
+                    if (!isPicked && !Passes(open)) color = color with { W = 0.45f };
+                    if (isPicked)
+                    {
+                        // The picked plot wears the theme's accent, with a soft halo so it's found at a glance.
+                        d.AddCircleFilled(p, radius + 9 * S, Theme.U(Theme.Accent, 0.22f), 32);
+                        d.AddCircle(p, radius + 5 * S, Theme.U(Theme.Accent), 32, 2.5f * S);
+                    }
                     d.AddCircleFilled(p, radius, Theme.U(color), 24);
                     d.AddCircle(p, radius, Theme.U(Theme.Ink), 24, 2f * S);
                     var label = (number + 1).ToString();
                     var ls = ImGui.CalcTextSize(label);
                     d.AddText(p - ls / 2f, Theme.U(Theme.Ink), label);
-                    if (number == plot.PlotNumber)
-                        d.AddCircle(p, radius + 5 * S, Theme.U(Theme.Text), 32, 2.5f * S);
                 }
                 else
                 {
@@ -656,7 +664,11 @@ public sealed class MainWindow : Window, IDisposable
             }
         }
 
-        if (hoveredNumber < 0) return;
+        if (hoveredNumber < 0)
+        {
+            if (boardHovered) ImGui.SetTooltip("Market board");
+            return;
+        }
         if (hovered != null)
         {
             ImGui.SetTooltip($"Plot {hovered.PlotNumber + 1} · {HousingData.SizeName(hovered.Size)}\n{hovered.Price:N0} gil · {WhoText(hovered)}\n" +
