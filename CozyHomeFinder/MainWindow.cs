@@ -607,8 +607,11 @@ public sealed class MainWindow : Window, IDisposable
 
         var mouse = ImGui.GetMousePos();
         var io = ImGui.GetIO();
-        var overMap = ImGui.IsWindowHovered() && mouse.X >= mapPos.X && mouse.Y >= mapPos.Y &&
-                      mouse.X <= mapPos.X + size.X && mouse.Y <= mapPos.Y + size.Y;
+        // An invisible button over the map owns the mouse, so dragging here pans the map instead of moving the window.
+        ImGui.SetCursorScreenPos(mapPos);
+        ImGui.InvisibleButton("##wardmap", Vector2.Max(size, Vector2.One));
+        var overMap = ImGui.IsItemHovered();
+        var mapHeld = ImGui.IsItemActive();
 
         // Wheel zooms around the cursor, so the spot under it stays put.
         if (overMap && io.MouseWheel != 0f)
@@ -623,8 +626,7 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         // Left-drag pans. Double-click puts the view back.
-        if (overMap && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) mapDragging = true;
-        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) mapDragging = false;
+        mapDragging = mapHeld;
         if (mapDragging && io.MouseDelta != Vector2.Zero)
             mapPan -= io.MouseDelta / (size.X / (span.X / mapZoom));
         if (overMap && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) { mapZoom = 1f; mapPan = Vector2.Zero; }
@@ -661,7 +663,7 @@ public sealed class MainWindow : Window, IDisposable
             var p = ToScreen(board);
             d.AddCircleFilled(p, boardHalf.X + 2 * S, Theme.U(Theme.Base, 0.75f), 24);
             d.AddImage(boardIcon.Handle, p - boardHalf, p + boardHalf);
-            if (ImGui.IsWindowHovered() && Vector2.Distance(mouse, p) <= boardHalf.X + 2f) boardHovered = true;
+            if (overMap && Vector2.Distance(mouse, p) <= boardHalf.X + 2f) boardHovered = true;
         }
 
         OpenPlot? hovered = null;
@@ -693,7 +695,7 @@ public sealed class MainWindow : Window, IDisposable
                 {
                     d.AddCircleFilled(p, radius * 0.45f, Theme.U(Theme.PinHole), 12);
                 }
-                if (ImGui.IsWindowHovered() && Vector2.Distance(mouse, p) <= radius + 2f)
+                if (overMap && Vector2.Distance(mouse, p) <= radius + 2f)
                 {
                     hovered = open;
                     hoveredNumber = number;
@@ -711,7 +713,7 @@ public sealed class MainWindow : Window, IDisposable
             var pad = new Vector2(10, 5) * S;
             var bMax = new Vector2(mapPos.X + size.X - 12 * S, mapPos.Y + 12 * S + ts.Y + pad.Y * 2);
             var bMin = new Vector2(bMax.X - ts.X - pad.X * 2, mapPos.Y + 12 * S);
-            resetHovered = ImGui.IsWindowHovered() && mouse.X >= bMin.X && mouse.Y >= bMin.Y && mouse.X <= bMax.X && mouse.Y <= bMax.Y;
+            resetHovered = overMap && mouse.X >= bMin.X && mouse.Y >= bMin.Y && mouse.X <= bMax.X && mouse.Y <= bMax.Y;
             d.AddRectFilled(bMin, bMax, Theme.U(Theme.Base, resetHovered ? 0.95f : 0.8f), (bMax.Y - bMin.Y) / 2f);
             Theme.TextAt(Theme.Label, bMin + pad, resetHovered ? Theme.Text : Theme.Muted, label);
             if (resetHovered)
