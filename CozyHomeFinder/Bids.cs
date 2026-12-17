@@ -32,6 +32,9 @@ public sealed class BidRecord
     /// <summary>Read from the game's own lottery status (/timers), so it's certain, not inferred.</summary>
     public bool Confirmed { get; set; }
 
+    /// <summary>You've been to the placard for the result, so the results reminder stops.</summary>
+    public bool Checked { get; set; }
+
     /// <summary>Your lottery number, when the game's status window showed it.</summary>
     public int? LotteryNumber { get; set; }
 
@@ -80,7 +83,17 @@ public sealed class Bids : IDisposable
     public BidRecord? Find(PlotKey key, int worldId) => Config.Bids.FirstOrDefault(b => !b.Expired && b.Key == key && b.WorldId == worldId);
 
     /// <summary>The logged-in character's bid for this lottery period, if any.</summary>
-    public BidRecord? Mine => Config.Bids.FirstOrDefault(b => !b.Expired && b.CharacterId == Plugin.PlayerState.ContentId && b.EntryEndsUnix == PeriodEnd());
+    public BidRecord? Mine => MineFor(PeriodEnd());
+
+    /// <summary>The logged-in character's bid for the entry period ending at the given time.</summary>
+    public BidRecord? MineFor(long entryEnd) => Config.Bids.FirstOrDefault(b =>
+        !b.Expired && b.CharacterId == Plugin.PlayerState.ContentId && LotteryClock.SamePeriod(b.EntryEndsUnix, entryEnd));
+
+    public void MarkChecked(BidRecord bid)
+    {
+        bid.Checked = true;
+        Config.Save();
+    }
 
     public bool IsMine(OpenPlot plot) => Mine is { } b && b.Key == plot.Key && b.WorldId == plot.WorldId;
 
@@ -90,11 +103,13 @@ public sealed class Bids : IDisposable
         var id = Plugin.PlayerState.ContentId;
         if (id == 0) return;
         var period = PeriodEnd();
-        Config.Bids.RemoveAll(b => b.Expired || (b.CharacterId == id && b.EntryEndsUnix == period));
+        Config.Bids.RemoveAll(b => b.Expired || (b.CharacterId == id && LotteryClock.SamePeriod(b.EntryEndsUnix, period)));
         Config.Bids.Add(new BidRecord
         {
             CharacterId = id, CharacterName = Plugin.PlayerState.CharacterName,
-            WorldId = plugin.Paissa.WorldId, WorldName = plugin.Paissa.WorldName,
+            // Bids only happen on your home world; the plot list may not be open to say which that is.
+            WorldId = LotteryClock.HomeWorldId != 0 ? LotteryClock.HomeWorldId : plugin.Paissa.WorldId,
+            WorldName = LotteryClock.HomeWorldId != 0 ? LotteryClock.HomeWorldName : plugin.Paissa.WorldName,
             DistrictId = plot.DistrictId, Ward = plot.WardNumber, Plot = plot.PlotNumber,
             Size = plot.Size, Price = plot.Price, Entries = plot.LottoEntries,
             EntryEndsUnix = period, BidAtUtc = DateTime.UtcNow, Automatic = automatic,
@@ -126,10 +141,10 @@ public sealed class Bids : IDisposable
     /// When the current entry period ends: from PaissaDB when it knows, otherwise the end of the period that contains now
     /// (the last one, during results).
     /// </summary>
-    private long PeriodEnd()
+    public long PeriodEnd()
     {
-        if (LotteryStatus.From(plugin.Paissa.Snapshot) is { } s)
-            return s.Phase == LottoPhase.Entry ? s.UntilUnix : s.UntilUnix - 4 * 86400L;
+        var world = LotteryClock.HomeWorldId != 0 ? LotteryClock.HomeWorldId : plugin.Paissa.WorldId;
+        if (plugin.Lottery.For(world) is { } s) return LotteryClock.EntryEnd(s);
         // No data: group by day so two marks on the same day still count as one period.
         return DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 86400L * 86400L;
     }

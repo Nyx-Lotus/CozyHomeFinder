@@ -78,6 +78,21 @@ public sealed class PaissaClient : IDisposable
         _ = Task.Run(() => FetchWorldAsync(id, token), token);
     }
 
+    /// <summary>One fetch of a world, just for its lottery period (the plot list doesn't have to be open).</summary>
+    public async Task<LotteryStatus?> FetchStatusAsync(int id)
+    {
+        try
+        {
+            var detail = await http.GetFromJsonAsync<WorldDetail>($"{ApiBase}/worlds/{id}", PaissaJson.Options);
+            return detail == null ? null : LotteryStatus.From(detail.Districts.SelectMany(d => d.OpenPlots));
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Debug(ex, "PaissaDB period fetch failed");
+            return null;
+        }
+    }
+
     private async Task RunAsync(int id, CancellationToken token)
     {
         await FetchWorldAsync(id, token);

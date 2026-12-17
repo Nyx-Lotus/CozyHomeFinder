@@ -52,5 +52,11 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Draw every theme's backdrop glows as one smooth gradient (Espresso always does).</summary>
     public bool SmoothGlows { get; set; }
 
+    /// <summary>Pop-ups when the entry period opens (until you bid) and when results are in (until you've checked).</summary>
+    public bool LotteryReminders { get; set; } = true;
+
+    /// <summary>One known entry-period end per world (Unix seconds), so the period can be worked out with the list closed.</summary>
+    public Dictionary<int, long> KnownEntryEnds { get; set; } = new();
+
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

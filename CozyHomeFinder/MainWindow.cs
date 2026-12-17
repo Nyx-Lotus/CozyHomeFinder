@@ -375,7 +375,7 @@ public sealed class MainWindow : Window, IDisposable
             var rowH = 44f * S;
             var plot = paissa.Snapshot.FirstOrDefault(p => p.Key == bid.Key && bid.WorldId == paissa.WorldId) ?? bid.AsPlot();
             var isSelected = selected == bid.Key;
-            var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - 160 * S, rowH));
+            var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - (claimingNow ? 206 : 160) * S, rowH));
             var bg = isSelected ? Theme.RowSelected : hovered ? Theme.RowHover : Theme.FrameBg;
             d.AddRectFilled(pos, pos + new Vector2(width, rowH), Theme.U(bg, 0.85f), 10 * S);
             d.AddRect(pos, pos + new Vector2(width, rowH), Theme.U(Theme.Accent, 0.55f), 10 * S, ImDrawFlags.None, S);
@@ -395,7 +395,7 @@ public sealed class MainWindow : Window, IDisposable
             Theme.TextAt(Theme.Label, new Vector2(pos.X + 36 * S, ty + titleH + 2 * S), Theme.Muted, sub);
 
             ImGui.SetCursorScreenPos(pos);
-            if (ImGui.InvisibleButton($"bidrow{bid.CharacterId}{bid.Key}", new Vector2(width - 160 * S, rowH))) selected = bid.Key;
+            if (ImGui.InvisibleButton($"bidrow{bid.CharacterId}{bid.Key}", new Vector2(width - (claimingNow ? 206 : 160) * S, rowH))) selected = bid.Key;
             if (ImGui.IsItemHovered())
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
@@ -406,6 +406,16 @@ public sealed class MainWindow : Window, IDisposable
 
             ImGui.SetCursorScreenPos(pos + new Vector2(width - 150 * S, (rowH - 34 * S) / 2f));
             if (Theme.IconButton(FontAwesomeIcon.Times.ToIconString(), $"unbid{bid.CharacterId}{bid.Key}", "Unmark this bid")) { plugin.Bids.Unmark(bid); break; }
+            if (claimingNow)
+            {
+                ImGui.SetCursorScreenPos(pos + new Vector2(width - 196 * S, (rowH - 34 * S) / 2f));
+                if (Theme.IconButton(FontAwesomeIcon.Check.ToIconString(), $"checked{bid.CharacterId}{bid.Key}",
+                        bid.Checked ? "Result checked (click to undo)" : "Mark the result as checked, which stops the reminder", bid.Checked))
+                {
+                    bid.Checked = !bid.Checked;
+                    plugin.Config.Save();
+                }
+            }
             var pill = new Vector2(100, 32) * S;
             ImGui.SetCursorScreenPos(pos + new Vector2(width - pill.X - 6 * S, (rowH - pill.Y) / 2f));
             if (Theme.Pill($"gobid{bid.CharacterId}{bid.Key}", claimingNow ? "Check" : "Go", pill))

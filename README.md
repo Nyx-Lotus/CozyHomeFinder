@@ -7,6 +7,7 @@ A Dalamud plugin for scouting open housing plots on your character's home world 
 - A ward map beside the list shows the selected plot's whole ward (or subdivision), with its open plots pinned by size and its market boards marked. Scroll to zoom, drag to move around, double-click to reset; click a pin to select it.
 - **Your bids**: CozyHomeFinder reads your entry from the game's own lottery status in /timers (plot and lottery number) when you open it, marks the plot when the lottery prompt opens at a placard, and the bookmark on any row marks or unmarks one by hand (English client). Bids stay pinned above the list through the results period, with their bid count and a button to go check the result.
 - The header shows whether the lottery is in its bidding (entry) or claiming (results) period, and how long is left.
+- **Reminders**: on login, a pop-up (with a chat line and a sound) while entries are open and the character hasn't bid, and one during results until you've checked whether the bid won ("Go check" or "Already checked" right in the pop-up, or the check mark on the bid). Can be turned off in settings.
 - **Go** takes you to the plot with [Lifestream](https://github.com/NightmareXIV/Lifestream).
 - **Group travel** (off by default): Go also posts the plot in a channel you pick, such as `/p [CozyHomeFinder] Heading to Balmung, Empyreum ward 5 plot 12 (Small)`. Anyone with CozyHomeFinder and group travel on who sees that line in that channel travels there too. Players without the plugin just see the address.
 

@@ -19,6 +19,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
     [PluginService] public static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] public static IObjectTable Objects { get; private set; } = null!;
+    [PluginService] public static INotificationManager Notifications { get; private set; } = null!;
 
     private const string Command = "/homefinder";
     private const string ShortCommand = "/chf";
@@ -28,6 +29,8 @@ public sealed class Plugin : IDalamudPlugin
     public WindowSystem Windows { get; } = new("CozyHomeFinder");
     public GroupTravel Group { get; }
     public Bids Bids { get; }
+    public LotteryClock Lottery { get; }
+    public Reminders Reminders { get; }
     private readonly MainWindow mainWindow;
     private readonly SettingsWindow settingsWindow;
     private uint trackedWorld = uint.MaxValue;
@@ -41,7 +44,9 @@ public sealed class Plugin : IDalamudPlugin
         Effects.ReduceMotion = Config.ReduceMotion;
         Effects.SmoothGlows = Config.SmoothGlows;
         Group = new GroupTravel(this);
+        Lottery = new LotteryClock(this);
         Bids = new Bids(this);
+        Reminders = new Reminders(this);
         mainWindow = new MainWindow(this);
         settingsWindow = new SettingsWindow(this);
         Windows.AddWindow(mainWindow);
@@ -134,6 +139,7 @@ public sealed class Plugin : IDalamudPlugin
         Windows.RemoveAllWindows();
         mainWindow.Dispose();
         Group.Dispose();
+        Reminders.Dispose();
         Bids.Dispose();
         Paissa.Dispose();
         Theme.DisposeFonts();

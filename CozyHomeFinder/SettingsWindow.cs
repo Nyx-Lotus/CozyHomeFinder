@@ -102,6 +102,17 @@ public sealed class SettingsWindow : Window
                 config.GroupTravel ? "Go travels you and posts" : "Go runs");
         });
 
+        Card("Reminders", width, inner =>
+        {
+            Row("Lottery reminders",
+                "On login, a pop-up while entries are open and this character hasn't bid, and one during results until " +
+                "you've checked whether your bid won.", inner, 60, () =>
+                {
+                    var on = config.LotteryReminders;
+                    if (Effects.Toggle("##reminders", ref on)) { config.LotteryReminders = on; config.Save(); }
+                });
+        });
+
         Card("Appearance", width, inner =>
         {
             Row("Theme", "CozyMarket's six themes, each with its effects or plain.", inner, 260, () => ThemeCombo(config));
