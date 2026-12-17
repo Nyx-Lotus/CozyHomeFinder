@@ -21,6 +21,13 @@ public sealed class MainWindow : Window, IDisposable
     private int seenFilterHash;
     private List<OpenPlot> shown = new();
     private PlotKey? selected;
+
+    // Ward map view: zoom 1 frames the whole ward; pan is in map-texture pixels from that framing's center.
+    private (int District, int Ward, bool Sub)? mapView;
+    private float mapZoom = 1f;
+    private Vector2 mapPan;
+    private bool mapDragging;
+    private const float MaxMapZoom = 6f;
     private Column sortColumn = Column.Bids;
     private bool sortAscending = true;
     private float listInkedAt;
@@ -592,8 +599,39 @@ public sealed class MainWindow : Window, IDisposable
         // Never ask for more than the texture holds.
         if (span.X > 2048f) span *= 2048f / span.X;
         if (span.Y > 2048f) span *= 2048f / span.Y;
-        var center = (min + max) / 2f;
-        center = Vector2.Clamp(center, span / 2f, new Vector2(2048f) - span / 2f);
+        var fitCenter = (min + max) / 2f;
+
+        // A different ward starts back at the whole-ward framing.
+        var viewKey = (plot.DistrictId, plot.WardNumber, sub);
+        if (mapView != viewKey) { mapView = viewKey; mapZoom = 1f; mapPan = Vector2.Zero; mapDragging = false; }
+
+        var mouse = ImGui.GetMousePos();
+        var io = ImGui.GetIO();
+        var overMap = ImGui.IsWindowHovered() && mouse.X >= mapPos.X && mouse.Y >= mapPos.Y &&
+                      mouse.X <= mapPos.X + size.X && mouse.Y <= mapPos.Y + size.Y;
+
+        // Wheel zooms around the cursor, so the spot under it stays put.
+        if (overMap && io.MouseWheel != 0f)
+        {
+            var oldSpan = span / mapZoom;
+            var oldMin = fitCenter + mapPan - oldSpan / 2f;
+            var under = oldMin + (mouse - mapPos) / (size.X / oldSpan.X);
+            mapZoom = Math.Clamp(mapZoom * MathF.Pow(1.2f, io.MouseWheel), 1f, MaxMapZoom);
+            var newSpan = span / mapZoom;
+            var newMin = under - (mouse - mapPos) / (size.X / newSpan.X);
+            mapPan = newMin + newSpan / 2f - fitCenter;
+        }
+
+        // Left-drag pans. Double-click puts the view back.
+        if (overMap && ImGui.IsMouseClicked(ImGuiMouseButton.Left)) mapDragging = true;
+        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left)) mapDragging = false;
+        if (mapDragging && io.MouseDelta != Vector2.Zero)
+            mapPan -= io.MouseDelta / (size.X / (span.X / mapZoom));
+        if (overMap && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left)) { mapZoom = 1f; mapPan = Vector2.Zero; }
+
+        span /= mapZoom;
+        var center = Vector2.Clamp(fitCenter + mapPan, span / 2f, new Vector2(2048f) - span / 2f);
+        mapPan = center - fitCenter;
         min = center - span / 2f;
         max = center + span / 2f;
         var scale = size.X / span.X;
@@ -612,7 +650,6 @@ public sealed class MainWindow : Window, IDisposable
             .Where(p => p.DistrictId == plot.DistrictId && p.WardNumber == plot.WardNumber && (p.PlotNumber >= 30) == sub)
             .ToDictionary(p => p.PlotNumber);
 
-        var mouse = ImGui.GetMousePos();
         var radius = Math.Max(8f, 12f * S);
 
         // Market boards, under the plot pins.
@@ -662,6 +699,33 @@ public sealed class MainWindow : Window, IDisposable
                     hoveredNumber = number;
                 }
             }
+        }
+
+        // Once zoomed or moved, a small reset button sits in the corner.
+        var moved = mapZoom > 1.001f || mapPan.LengthSquared() > 1f;
+        var resetHovered = false;
+        if (moved)
+        {
+            var label = mapZoom > 1.001f ? $"{mapZoom:0.#}×  ·  Reset" : "Reset";
+            var ts = Theme.Measure(Theme.Label, label);
+            var pad = new Vector2(10, 5) * S;
+            var bMax = new Vector2(mapPos.X + size.X - 12 * S, mapPos.Y + 12 * S + ts.Y + pad.Y * 2);
+            var bMin = new Vector2(bMax.X - ts.X - pad.X * 2, mapPos.Y + 12 * S);
+            resetHovered = ImGui.IsWindowHovered() && mouse.X >= bMin.X && mouse.Y >= bMin.Y && mouse.X <= bMax.X && mouse.Y <= bMax.Y;
+            d.AddRectFilled(bMin, bMax, Theme.U(Theme.Base, resetHovered ? 0.95f : 0.8f), (bMax.Y - bMin.Y) / 2f);
+            Theme.TextAt(Theme.Label, bMin + pad, resetHovered ? Theme.Text : Theme.Muted, label);
+            if (resetHovered)
+            {
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) { mapZoom = 1f; mapPan = Vector2.Zero; mapDragging = false; }
+                return;
+            }
+        }
+
+        if (mapDragging && ImGui.GetMouseDragDelta(ImGuiMouseButton.Left).LengthSquared() > 16f)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+            return;
         }
 
         if (hoveredNumber < 0)
