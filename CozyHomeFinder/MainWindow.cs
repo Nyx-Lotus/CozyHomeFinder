@@ -550,53 +550,44 @@ public sealed class MainWindow : Window, IDisposable
             return;
         }
 
+        // The map fills the whole card, edge to edge, with the plot's details laid over its foot.
         var d = ImGui.GetWindowDrawList();
-        var pos = ImGui.GetCursorScreenPos();
-        var region = ImGui.GetContentRegionAvail();
+        var cardMin = ImGui.GetWindowPos() + new Vector2(1, 1);
+        var cardMax = ImGui.GetWindowPos() + ImGui.GetWindowSize() - new Vector2(1, 1);
+        var rounding = 13f * S;
         var pins = HousingData.GetPins(plot.DistrictId);
         var district = HousingData.Get(plot.DistrictId);
         var sub = plot.PlotNumber >= 30;
-        var inset = 12f * S;
-        var captionText = $"{district?.Name.Replace("The ", "")}, ward {plot.WardNumber + 1}{(sub ? " (subdivision)" : "")} · plot {plot.PlotNumber + 1}";
-        var captionH = Theme.Measure(Theme.Heading, captionText).Y;
 
-        // Details and the button sit at the bottom of the card; the print takes whatever is left above them.
-        var lineH = Theme.Measure(Theme.Body, "A").Y;
-        var buttonH = 44f * S;
-        var bottomH = lineH * 2 + 6 * S + 16 * S + buttonH;
-        var side = Math.Min(region.X - inset * 2, region.Y - bottomH - 18 * S - inset * 2 - 10 * S - captionH);
-        side = Math.Max(side, 100 * S);
-        var paperW = side + inset * 2;
-        var paperH = inset + side + 10 * S + captionH + inset;
-        var paperPos = pos + new Vector2((region.X - paperW) / 2f, 0);
+        d.PushClipRect(cardMin, cardMax, false);
+        d.AddRectFilled(cardMin, cardMax, Theme.U(Theme.MapBg), rounding);
+        if (pins.Length >= 60) DrawWard(paissa, plot, pins, cardMin, cardMax - cardMin, rounding);
+        else Theme.TextAt(Theme.Body, cardMin + new Vector2(16, 16) * S, Theme.Warn, "No map data for this district.");
 
-        // The print: a cream mat with a soft shadow under it.
-        for (var i = 3; i >= 1; i--)
-            d.AddRectFilled(paperPos + new Vector2(0, 2 * i) * S, paperPos + new Vector2(paperW, paperH) + new Vector2(0, 2 * i) * S, Theme.U(new Vector4(0, 0, 0, 0.18f)), 6f * S);
-        d.AddRectFilled(paperPos, paperPos + new Vector2(paperW, paperH), Theme.U(Theme.Paper), 5f * S);
-        var mapPos = paperPos + new Vector2(inset, inset);
-        d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.MapBg));
-
-        if (pins.Length >= 60) DrawWard(paissa, plot, pins, mapPos, side);
-        else Theme.TextAt(Theme.Body, mapPos + new Vector2(10, 10) * S, Theme.Warn, "No map data for this district.");
-
-        d.PushClipRect(paperPos, paperPos + new Vector2(paperW, paperH), true);
-        Theme.TextAt(Theme.Heading, new Vector2(mapPos.X + 2 * S, mapPos.Y + side + 10 * S), Theme.PaperInk, captionText);
-        d.PopClipRect();
-
-        var y = pos.Y + region.Y - bottomH;
-        var line1 = $"{HousingData.SizeName(plot.Size)} · {plot.Price:N0} gil · {WhoText(plot).ToLowerInvariant()}";
+        var caption = $"{district?.Name.Replace("The ", "")}, ward {plot.WardNumber + 1}{(sub ? " (subdivision)" : "")} · plot {plot.PlotNumber + 1}";
         var bids = plot.LottoEntries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : plot.IsLottery ? "bids unknown" : "first come";
-        var line2 = $"{bids} · seen {Ago(plot.LastUpdatedTime)}";
-        Theme.TextAt(Theme.Body, new Vector2(pos.X, y), Theme.Text, line1);
-        Theme.TextAt(Theme.Body, new Vector2(pos.X, y + lineH + 6 * S), Theme.Muted, line2);
-
-        ImGui.SetCursorScreenPos(new Vector2(pos.X, pos.Y + region.Y - buttonH));
-        if (Theme.Pill("go-map", $"Go to plot {plot.PlotNumber + 1}", new Vector2(region.X, buttonH))) plugin.SendGo(plot);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
+        var details = $"{HousingData.SizeName(plot.Size)} · {plot.Price:N0} gil · {WhoText(plot).ToLowerInvariant()} · {bids} · seen {Ago(plot.LastUpdatedTime)}";
+        var captionH = Theme.Measure(Theme.Heading, caption).Y;
+        var detailsH = Theme.Measure(Theme.Label, details).Y;
+        var footH = captionH + detailsH + 34 * S;
+        // A scrim fading up from the bottom keeps the text readable over any part of the map.
+        var footTop = cardMax.Y - footH;
+        var clear = Theme.U(Theme.Base, 0f);
+        var dark = Theme.U(Theme.Base, 0.88f);
+        d.AddRectFilledMultiColor(new Vector2(cardMin.X, footTop - 24 * S), new Vector2(cardMax.X, footTop), clear, clear, dark, dark);
+        d.AddRectFilled(new Vector2(cardMin.X, footTop), cardMax, dark, rounding, ImDrawFlags.RoundCornersBottom);
+        Theme.TextAt(Theme.Heading, new Vector2(cardMin.X + 18 * S, footTop + 10 * S), Theme.Text, caption);
+        d.PushClipRect(new Vector2(cardMin.X, footTop), new Vector2(cardMax.X - 14 * S, cardMax.Y), true);
+        Theme.TextAt(Theme.Label, new Vector2(cardMin.X + 18 * S, footTop + 14 * S + captionH), Theme.Muted, details);
+        d.PopClipRect();
+        d.PopClipRect();
     }
 
-    private void DrawWard(PaissaClient paissa, OpenPlot plot, PlotPin[] pins, Vector2 mapPos, float side)
+    /// <summary>
+    /// Draws the ward's map texture into a rectangle of any shape, cropped around the ward's 30 plots (plus room for the
+    /// details along the bottom), and pins the open plots on it.
+    /// </summary>
+    private void DrawWard(PaissaClient paissa, OpenPlot plot, PlotPin[] pins, Vector2 mapPos, Vector2 size, float rounding)
     {
         var d = ImGui.GetWindowDrawList();
         var sub = plot.PlotNumber >= 30;
@@ -605,23 +596,26 @@ public sealed class MainWindow : Window, IDisposable
 
         var min = new Vector2(half.Min(x => x.Pixel.X), half.Min(x => x.Pixel.Y));
         var max = new Vector2(half.Max(x => x.Pixel.X), half.Max(x => x.Pixel.Y));
-        const float padPx = 70f;
+        const float padPx = 60f;
         min -= new Vector2(padPx);
-        max += new Vector2(padPx);
-        var extent = Math.Max(max.X - min.X, max.Y - min.Y);
+        max += new Vector2(padPx, padPx * 2.2f); // extra below, under the details scrim
+        // Widen whichever side is short so the crop matches the card's shape and the map isn't stretched.
+        var aspect = size.X / Math.Max(1f, size.Y);
+        var span = max - min;
+        if (span.X / span.Y < aspect) span.X = span.Y * aspect; else span.Y = span.X / aspect;
         var center = (min + max) / 2f;
-        min = center - new Vector2(extent / 2f);
-        max = center + new Vector2(extent / 2f);
-        var scale = side / extent;
+        min = center - span / 2f;
+        max = center + span / 2f;
+        var scale = size.X / span.X;
         Vector2 ToScreen(Vector2 px) => mapPos + (px - min) * scale;
 
         var mapPath = half.FirstOrDefault(x => !string.IsNullOrEmpty(x.MapPath)).MapPath;
         if (!string.IsNullOrEmpty(mapPath))
         {
             var texture = Plugin.Textures.GetFromGame(mapPath).GetWrapOrEmpty();
-            d.AddImage(texture.Handle, mapPos, mapPos + new Vector2(side), min / 2048f, max / 2048f);
-            // Warm the map towards the palette so it reads as a print, not a screenshot.
-            d.AddRectFilled(mapPos, mapPos + new Vector2(side), Theme.U(Theme.MapTint));
+            d.AddImageRounded(texture.Handle, mapPos, mapPos + size, min / 2048f, max / 2048f, Theme.U(new Vector4(1, 1, 1, 1)), rounding);
+            // Warm the map toward the palette so it sits in the theme rather than looking like a screenshot.
+            d.AddRectFilled(mapPos, mapPos + size, Theme.U(Theme.MapTint), rounding);
         }
 
         var openHere = paissa.Snapshot
