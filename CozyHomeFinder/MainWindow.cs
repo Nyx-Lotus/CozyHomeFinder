@@ -295,8 +295,16 @@ public sealed class MainWindow : Window, IDisposable
         var d = ImGui.GetWindowDrawList();
         var isSelected = selected == plot.Key;
         var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - goW, rowH));
-        if (isSelected || hovered)
-            d.AddRectFilled(pos + new Vector2(0, 3 * S), pos + new Vector2(width, rowH - 3 * S), Theme.U(isSelected ? Theme.RowSelected : Theme.RowHover), 10f * S);
+        if (isSelected)
+        {
+            // The picked row wears the theme's accent: a wash with a fine accent edge.
+            var a = pos + new Vector2(0, 3 * S);
+            var b = pos + new Vector2(width, rowH - 3 * S);
+            d.AddRectFilled(a, b, Theme.U(Theme.Accent, hovered ? 0.34f : 0.28f), 10f * S);
+            d.AddRect(a, b, Theme.U(Theme.Accent, 0.7f), 10f * S, ImDrawFlags.None, 1.2f * S);
+        }
+        else if (hovered)
+            d.AddRectFilled(pos + new Vector2(0, 3 * S), pos + new Vector2(width, rowH - 3 * S), Theme.U(Theme.RowHover), 10f * S);
 
         float Center(IFontHandle f, string t) => pos.Y + (rowH - Theme.Measure(f, t).Y) / 2f;
         var district = HousingData.Get(plot.DistrictId)?.Name ?? plot.DistrictId.ToString();
@@ -311,12 +319,14 @@ public sealed class MainWindow : Window, IDisposable
             Theme.TextAt(f, new Vector2(left, Center(f, text)), color, text);
             d.PopClipRect();
         }
+        // On the accent wash the teal numerals and muted text would go murky, so the whole row reads in the text color.
+        var numeral = isSelected ? Theme.Text : Theme.Numeral;
         Cell(0, Theme.Body, Theme.Text, district);
-        Cell(1, Theme.Numerals, Theme.Numeral, ward);
-        Cell(2, Theme.Numerals, Theme.Numeral, plotNo);
-        Cell(3, Theme.Body, Theme.SizeColor(plot.Size), HousingData.SizeName(plot.Size));
+        Cell(1, Theme.Numerals, numeral, ward);
+        Cell(2, Theme.Numerals, numeral, plotNo);
+        Cell(3, Theme.Body, isSelected ? Vector4.Lerp(Theme.SizeColor(plot.Size), Theme.Text, 0.55f) : Theme.SizeColor(plot.Size), HousingData.SizeName(plot.Size));
         Cell(4, Theme.Body, Theme.Text, plot.Price.ToString("N0"));
-        Cell(5, Theme.Body, Theme.Muted, WhoText(plot));
+        Cell(5, Theme.Body, isSelected ? Theme.Text : Theme.Muted, WhoText(plot));
         Cell(6, Theme.Body, Theme.Text, plot.LottoEntries?.ToString() ?? (plot.IsLottery ? "?" : "-"));
 
         Theme.InkDashes(new Vector2(pos.X, pos.Y + rowH - 0.5f * S), width, Theme.Dash, listInkedAt, Math.Min(index, 20) * 0.035f);
@@ -376,8 +386,9 @@ public sealed class MainWindow : Window, IDisposable
             var plot = paissa.Snapshot.FirstOrDefault(p => p.Key == bid.Key && bid.WorldId == paissa.WorldId) ?? bid.AsPlot();
             var isSelected = selected == bid.Key;
             var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - (claimingNow ? 206 : 160) * S, rowH));
-            var bg = isSelected ? Theme.RowSelected : hovered ? Theme.RowHover : Theme.FrameBg;
+            var bg = hovered ? Theme.RowHover : Theme.FrameBg;
             d.AddRectFilled(pos, pos + new Vector2(width, rowH), Theme.U(bg, 0.85f), 10 * S);
+            if (isSelected) d.AddRectFilled(pos, pos + new Vector2(width, rowH), Theme.U(Theme.Accent, 0.28f), 10 * S);
             d.AddRect(pos, pos + new Vector2(width, rowH), Theme.U(Theme.Accent, 0.55f), 10 * S, ImDrawFlags.None, S);
 
             var district = HousingData.Get(bid.DistrictId)?.Name.Replace("The ", "") ?? "?";
@@ -392,7 +403,7 @@ public sealed class MainWindow : Window, IDisposable
             using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
                 d.AddText(new Vector2(pos.X + 12 * S, pos.Y + (rowH - ImGui.GetTextLineHeight()) / 2f), Theme.U(Theme.Accent), FontAwesomeIcon.Bookmark.ToIconString());
             Theme.TextAt(Theme.Body, new Vector2(pos.X + 36 * S, ty), Theme.Text, title);
-            Theme.TextAt(Theme.Label, new Vector2(pos.X + 36 * S, ty + titleH + 2 * S), Theme.Muted, sub);
+            Theme.TextAt(Theme.Label, new Vector2(pos.X + 36 * S, ty + titleH + 2 * S), isSelected ? Vector4.Lerp(Theme.Muted, Theme.Text, 0.6f) : Theme.Muted, sub);
 
             ImGui.SetCursorScreenPos(pos);
             if (ImGui.InvisibleButton($"bidrow{bid.CharacterId}{bid.Key}", new Vector2(width - (claimingNow ? 206 : 160) * S, rowH))) selected = bid.Key;
