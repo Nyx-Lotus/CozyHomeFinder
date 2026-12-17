@@ -656,14 +656,16 @@ public sealed class MainWindow : Window, IDisposable
 
         // Market boards, under the plot pins.
         var boardIcon = Plugin.Textures.GetFromGameIcon(new GameIconLookup(HousingData.MarketBoardIcon)).GetWrapOrEmpty();
-        var boardHalf = new Vector2(radius * 1.15f);
+        // The icon is square, so it sits inside the bubble with its corners clear of the edge.
+        var boardR = radius * 1.3f;
+        var boardHalf = new Vector2(boardR * 0.68f);
         var boardHovered = false;
         foreach (var board in boards)
         {
             var p = ToScreen(board);
-            d.AddCircleFilled(p, boardHalf.X + 2 * S, Theme.U(Theme.Base, 0.75f), 24);
+            d.AddCircleFilled(p, boardR, Theme.U(Theme.Base, 0.75f), 24);
             d.AddImage(boardIcon.Handle, p - boardHalf, p + boardHalf);
-            if (overMap && Vector2.Distance(mouse, p) <= boardHalf.X + 2f) boardHovered = true;
+            if (overMap && Vector2.Distance(mouse, p) <= boardR) boardHovered = true;
         }
 
         OpenPlot? hovered = null;
