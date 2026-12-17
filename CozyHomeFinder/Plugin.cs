@@ -19,7 +19,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
     [PluginService] public static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
     [PluginService] public static IObjectTable Objects { get; private set; } = null!;
-    [PluginService] public static INotificationManager Notifications { get; private set; } = null!;
+    [PluginService] public static ICondition Condition { get; private set; } = null!;
 
     private const string Command = "/homefinder";
     private const string ShortCommand = "/chf";

@@ -1,56 +1,59 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.ImGuiNotification;
-using Dalamud.Interface.ImGuiNotification.EventArgs;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Interface;
 
 namespace CozyHomeFinder;
 
 /// <summary>
-/// Pop-ups like CozyMarket's: on login (and when the period turns while you're on), a reminder that the entry period is
-/// open until this character has a bid marked, and during results a reminder to go check the result until it's marked as
-/// checked. Each shows once per login.
+/// A sticky alert card in the style of CozyMarket's Item watch deal alerts, silent (no sound, no chat line). After login:
+/// while entries are open and this character has no bid marked, and during results until its bid is marked as checked.
+/// It goes away by itself once that's done, or with Dismiss until the next login. Hidden in duties and cutscenes.
 /// </summary>
 public sealed class Reminders : IDisposable
 {
-    private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan SettleAfterLogin = TimeSpan.FromSeconds(8);
 
     private readonly Plugin plugin;
-    private readonly HashSet<string> shownThisLogin = new();
+    private readonly HashSet<string> dismissed = new();
     private ulong character;
-    private DateTime nextCheck = DateTime.MaxValue;
-    private IActiveNotification? showing;
+    private DateTime showFrom = DateTime.MaxValue;
+    private Alert? current;
+    private DateTime nextEvaluate;
+
+    private sealed record Alert(string Key, string Title, string Detail, bool Results, BidRecord? Bid);
 
     public Reminders(Plugin plugin)
     {
         this.plugin = plugin;
-        Plugin.Framework.Update += OnUpdate;
+        Plugin.PluginInterface.UiBuilder.Draw += Draw;
     }
 
-    public void Dispose()
-    {
-        Plugin.Framework.Update -= OnUpdate;
-        showing?.DismissNow();
-    }
+    public void Dispose() => Plugin.PluginInterface.UiBuilder.Draw -= Draw;
 
-    private void OnUpdate(Dalamud.Plugin.Services.IFramework framework)
+    private void Draw()
     {
         var id = LotteryClock.HomeWorldId != 0 ? Plugin.PlayerState.ContentId : 0;
         if (id != character)
         {
-            // A new login (or a character switch): every reminder may show again.
+            // A new login (or a character switch): dismissed alerts may show again.
             character = id;
-            shownThisLogin.Clear();
-            if (id == 0) { nextCheck = DateTime.MaxValue; return; }
-            nextCheck = DateTime.UtcNow + SettleAfterLogin;
-            FetchPeriod(LotteryClock.HomeWorldId);
+            dismissed.Clear();
+            current = null;
+            showFrom = id == 0 ? DateTime.MaxValue : DateTime.UtcNow + SettleAfterLogin;
+            if (id != 0) FetchPeriod(LotteryClock.HomeWorldId);
         }
-        if (id == 0 || DateTime.UtcNow < nextCheck) return;
-        nextCheck = DateTime.UtcNow + CheckEvery;
-        if (plugin.Config.LotteryReminders) Check();
+        if (id == 0 || !plugin.Config.LotteryReminders || DateTime.UtcNow < showFrom) return;
+        if (DateTime.UtcNow >= nextEvaluate)
+        {
+            nextEvaluate = DateTime.UtcNow.AddSeconds(1);
+            current = Evaluate();
+        }
+        if (current == null || Busy()) return;
+        DrawAlert(current);
     }
 
-    /// <summary>Asks PaissaDB for the period on login, so the reminder doesn't depend on the plot list having been opened.</summary>
+    /// <summary>Asks PaissaDB for the period on login, so the alert doesn't depend on the plot list having been opened.</summary>
     private void FetchPeriod(int worldId)
     {
         _ = Task.Run(async () =>
@@ -60,53 +63,120 @@ public sealed class Reminders : IDisposable
         });
     }
 
-    private void Check()
+    private static bool Busy() =>
+        Plugin.Condition[ConditionFlag.BoundByDuty] || Plugin.Condition[ConditionFlag.BoundByDuty56] || Plugin.Condition[ConditionFlag.BoundByDuty95] ||
+        Plugin.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Plugin.Condition[ConditionFlag.WatchingCutscene] || Plugin.Condition[ConditionFlag.WatchingCutscene78];
+
+    private Alert? Evaluate()
     {
-        var world = LotteryClock.HomeWorldId;
-        if (plugin.Lottery.For(world) is not { } status) return;
+        if (plugin.Lottery.For(LotteryClock.HomeWorldId) is not { } status) return null;
         var end = LotteryClock.EntryEnd(status);
         var bid = plugin.Bids.MineFor(end);
         var who = Plugin.PlayerState.CharacterName;
 
+        Alert? alert = null;
         if (status.Phase == LottoPhase.Entry && bid == null)
-        {
-            Show($"bid:{end}", "Housing lottery is open",
-                $"Entries on {LotteryClock.HomeWorldName} close {When(status.UntilUnix)}, and {who} hasn't bid yet.",
-                NotificationType.Info, args =>
-                {
-                    if (ImGui.Button("See open plots")) { plugin.OpenMain(); args.Notification.DismissNow(); }
-                });
-        }
+            alert = new Alert($"bid:{end}", $"Housing lottery is open on {LotteryClock.HomeWorldName}",
+                $"{who} hasn't bid yet · entries close {When(status.UntilUnix)}", false, null);
         else if (status.Phase == LottoPhase.Results && bid is { Checked: false } b)
         {
             var district = HousingData.Get(b.DistrictId)?.Name.Replace("The ", "") ?? "?";
-            Show($"claim:{end}", "Lottery results are in",
-                $"Check whether {who} won {district} ward {b.Ward + 1} plot {b.Plot + 1} at its placard, by {When(status.UntilUnix)}.",
-                NotificationType.Info, args =>
-                {
-                    if (ImGui.Button("Go check")) { plugin.SendGo(b.AsPlot()); args.Notification.DismissNow(); }
-                    ImGui.SameLine();
-                    if (ImGui.Button("Already checked")) { plugin.Bids.MarkChecked(b); args.Notification.DismissNow(); }
-                });
+            alert = new Alert($"claim:{end}", "Lottery results are in",
+                $"{who}'s bid: {district} ward {b.Ward + 1} plot {b.Plot + 1}" + (b.LotteryNumber is { } n ? $" (number {n})" : "") +
+                $" · check by {When(status.UntilUnix)}", true, b);
         }
+        return alert == null || dismissed.Contains(alert.Key) ? null : alert;
     }
 
-    private void Show(string key, string title, string message, NotificationType type, Action<INotificationDrawArgs> actions)
+    private void DrawAlert(Alert alert)
     {
-        if (!shownThisLogin.Add(key)) return;
-        Plugin.Chat.Print($"[CozyHomeFinder] {message}");
-        try { FFXIVClientStructs.FFXIV.Client.UI.UIGlobals.PlayChatSoundEffect(6); } catch (Exception ex) { Plugin.Log.Debug(ex, "No alert sound"); }
-        try
+        var S = Theme.S;
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, viewport.WorkSize.Y * 0.10f), ImGuiCond.FirstUseEver, new Vector2(0.5f, 0));
+        Theme.PushStyle(false);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(18, 14) * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, Vector4.Zero);
+        const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize |
+                                       ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoScrollbar;
+        if (ImGui.Begin("##CozyHomeFinderAlert", flags))
         {
-            showing?.DismissNow();
-            showing = Plugin.Notifications.AddNotification(new Notification
+            var min = ImGui.GetWindowPos();
+            var max = min + ImGui.GetWindowSize();
+            Frame(min, max);
+
+            var start = ImGui.GetCursorScreenPos();
+            var icon = (alert.Results ? FontAwesomeIcon.Trophy : FontAwesomeIcon.Home).ToIconString();
+            Vector2 iconSize;
+            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push()) iconSize = ImGui.CalcTextSize(icon);
+            var titleSize = Theme.Measure(Theme.Heading, alert.Title);
+            var detailSize = Theme.Measure(Theme.Label, alert.Detail);
+            var textX = start.X + iconSize.X + 12 * S;
+            var d = ImGui.GetWindowDrawList();
+            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
+                d.AddText(start + new Vector2(0, (titleSize.Y - iconSize.Y) / 2f + 2 * S), Theme.U(Theme.Accent), icon);
+            Theme.TextAt(Theme.Heading, new Vector2(textX, start.Y), Theme.Text, alert.Title);
+            Theme.TextAt(Theme.Label, new Vector2(textX, start.Y + titleSize.Y + 3 * S), Theme.Muted, alert.Detail);
+            ImGui.Dummy(new Vector2(textX - start.X + Math.Max(titleSize.X, detailSize.X), titleSize.Y + detailSize.Y + 14 * S));
+
+            var pill = new Vector2(130, 34) * S;
+            if (alert.Results && alert.Bid is { } bid)
             {
-                Title = title, Content = message, Type = type,
-                InitialDuration = TimeSpan.FromSeconds(30), Minimized = false,
-            });
-            showing.DrawActions += actions;
+                if (Theme.Pill("##alertgo", "Go check", pill)) plugin.SendGo(bid.AsPlot());
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(bid.AsPlot()));
+                ImGui.SameLine(0, 10 * S);
+                if (Ghost("##alertchecked", "Checked", new Vector2(110, 34) * S)) { plugin.Bids.MarkChecked(bid); current = null; }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("You've seen the result: stops this alert for this lottery");
+            }
+            else
+            {
+                if (Theme.Pill("##alertopen", "See plots", pill)) plugin.OpenMain();
+            }
+            ImGui.SameLine(0, 10 * S);
+            if (Ghost("##alertdismiss", "Dismiss", new Vector2(110, 34) * S)) { dismissed.Add(alert.Key); current = null; }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Hide it until your next login");
         }
-        catch (Exception ex) { Plugin.Log.Debug(ex, "No notification"); }
+        ImGui.End();
+        ImGui.PopStyleColor();
+        ImGui.PopStyleVar(2);
+        Theme.PopStyle();
+    }
+
+    /// <summary>CozyMarket's alert frame: a dark card with an accent wash at the top, a breathing accent edge and a travelling light.</summary>
+    private static void Frame(Vector2 min, Vector2 max)
+    {
+        var S = Theme.S;
+        var d = ImGui.GetWindowDrawList();
+        var r = 12 * S;
+        d.PushClipRect(min, max, false);
+        d.AddRectFilled(min, max, Theme.U(Theme.Base, 0.96f), r);
+        var wash = Theme.Current.GlowB;
+        d.AddRectFilledMultiColor(min, new Vector2(max.X, min.Y + (max.Y - min.Y) * 0.6f),
+            Theme.U(Theme.Accent, 0.16f), Theme.U(wash, 0.10f), Theme.U(wash, 0f), Theme.U(Theme.Accent, 0f));
+        var pulse = Effects.ReduceMotion || !Effects.Enabled ? 1f : 0.55f + 0.45f * MathF.Sin(Effects.Time * 3.2f);
+        d.AddRect(min + new Vector2(1.5f * S), max - new Vector2(1.5f * S), Theme.U(Theme.Accent, 0.25f * pulse), r, ImDrawFlags.None, 3 * S);
+        d.AddRect(min, max, Theme.U(Theme.Accent, 0.65f + 0.35f * pulse), r, ImDrawFlags.None, 1.5f * S);
+        if (Effects.Enabled) Effects.LightLine(new Vector2(min.X + r, max.Y - 2), new Vector2(max.X - r, max.Y - 2), 0.35f);
+        d.PopClipRect();
+    }
+
+    /// <summary>A quiet outlined pill, for the secondary buttons.</summary>
+    private static bool Ghost(string id, string text, Vector2 size)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton(id, size);
+        var hovered = ImGui.IsItemHovered();
+        var held = ImGui.IsItemActive();
+        var d = ImGui.GetWindowDrawList();
+        var r = size.Y / 2f;
+        d.AddRectFilled(pos, pos + size, Theme.U(held ? Theme.FrameActive : hovered ? Theme.FrameHover : Theme.FrameBg, 0.95f), r);
+        d.AddRect(pos, pos + size, Theme.U(hovered ? Theme.Accent : Theme.Line, hovered ? 0.8f : 1f), r, ImDrawFlags.None, Theme.S);
+        using (Theme.Button.Push())
+        {
+            var ts = ImGui.CalcTextSize(text);
+            d.AddText(pos + (size - ts) / 2f, Theme.U(hovered ? Theme.Text : Theme.Muted), text);
+        }
+        return clicked;
     }
 
     private static string When(long unix)
@@ -114,6 +184,6 @@ public sealed class Reminders : IDisposable
         var local = DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime;
         var days = (local.Date - DateTime.Now.Date).Days;
         var day = days switch { 0 => "today", 1 => "tomorrow", _ => local.ToString("dddd") };
-        return $"{day} at {local:h:mm tt}";
+        return $"{day} {local:h:mm tt}";
     }
 }

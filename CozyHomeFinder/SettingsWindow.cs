@@ -105,8 +105,8 @@ public sealed class SettingsWindow : Window
         Card("Reminders", width, inner =>
         {
             Row("Lottery reminders",
-                "On login, a pop-up while entries are open and this character hasn't bid, and one during results until " +
-                "you've checked whether your bid won.", inner, 60, () =>
+                "After login, a silent alert card while entries are open and this character hasn't bid, and during results " +
+                "until you've checked whether your bid won.", inner, 60, () =>
                 {
                     var on = config.LotteryReminders;
                     if (Effects.Toggle("##reminders", ref on)) { config.LotteryReminders = on; config.Save(); }
