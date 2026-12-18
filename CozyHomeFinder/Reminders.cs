@@ -123,10 +123,10 @@ public sealed class Reminders : IDisposable
             if (alert.Results && alert.Bid is { } bid)
             {
                 if (Theme.Pill("##alertgo", "Go check", pill)) plugin.SendGo(bid.AsPlot());
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(bid.AsPlot()));
+                if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(bid.AsPlot()));
                 ImGui.SameLine(0, 10 * S);
                 if (Ghost("##alertchecked", "Checked", new Vector2(110, 34) * S)) { plugin.Bids.MarkChecked(bid); current = null; }
-                if (ImGui.IsItemHovered()) ImGui.SetTooltip("You've seen the result: stops this alert for this lottery");
+                if (ImGui.IsItemHovered()) Theme.Tooltip("You've seen the result: stops this alert for this lottery");
             }
             else
             {
@@ -134,7 +134,7 @@ public sealed class Reminders : IDisposable
             }
             ImGui.SameLine(0, 10 * S);
             if (Ghost("##alertdismiss", "Dismiss", new Vector2(110, 34) * S)) { dismissed.Add(alert.Key); current = null; }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Hide it until your next login");
+            if (ImGui.IsItemHovered()) Theme.Tooltip("Hide it until your next login");
         }
         ImGui.End();
         ImGui.PopStyleColor();

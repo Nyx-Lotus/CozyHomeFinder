@@ -181,7 +181,7 @@ public sealed class MainWindow : Window, IDisposable
             }
             var w = Theme.Tracked(new Vector2(x, subY), paissa.Live ? "Live" : paissa.Status, statusColor);
             if (paissa.LastError != null && ImGui.IsMouseHoveringRect(new Vector2(x, subY), new Vector2(x + w, subY + 14 * S)))
-                ImGui.SetTooltip(paissa.LastError);
+                Theme.Tooltip(paissa.LastError);
         }
         else
         {
@@ -227,7 +227,7 @@ public sealed class MainWindow : Window, IDisposable
         }
 
         if (status is { } s && ImGui.IsMouseHoveringRect(indicatorPos, indicatorPos + indicatorSize))
-            ImGui.SetTooltip(s.Phase == LottoPhase.Entry
+            Theme.Tooltip(s.Phase == LottoPhase.Entry
                 ? $"Bids can be placed at a plot's placard until {Local(s.UntilUnix):g}."
                 : $"Bidding is closed. Winners claim their plot and everyone else collects their refund until {Local(s.UntilUnix):g}.");
     }
@@ -336,7 +336,7 @@ public sealed class MainWindow : Window, IDisposable
         if (ImGui.IsItemHovered())
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip(RowTooltip(plot));
+            Theme.Tooltip(RowTooltip(plot));
         }
 
         // Bookmark: mark or unmark this plot as the logged-in character's bid for this period.
@@ -356,7 +356,7 @@ public sealed class MainWindow : Window, IDisposable
             selected = plot.Key;
             plugin.SendGo(plot);
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
+        if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(plot));
         if (ImGui.BeginPopupContextItem($"##goctx{plot.Key}"))
         {
             if (ImGui.Selectable("Copy the Lifestream command")) ImGui.SetClipboardText(plugin.LifestreamLine(plot));
@@ -410,7 +410,7 @@ public sealed class MainWindow : Window, IDisposable
             if (ImGui.IsItemHovered())
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                ImGui.SetTooltip((bid.Confirmed ? "Read from the game's lottery status (/timers)"
+                Theme.Tooltip((bid.Confirmed ? "Read from the game's lottery status (/timers)"
                                   : bid.Automatic ? "Marked when the lottery prompt opened at the placard" : "Marked by hand")
                                  + $" on {bid.BidAtUtc.ToLocalTime():g}");
             }
@@ -434,7 +434,7 @@ public sealed class MainWindow : Window, IDisposable
                 selected = bid.Key;
                 plugin.SendGo(plot);
             }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip(plugin.DescribeGo(plot));
+            if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(plot));
             ImGui.SetCursorScreenPos(pos + new Vector2(0, rowH + 6 * S));
         }
         ImGui.Dummy(new Vector2(width, 8 * S));
@@ -497,21 +497,21 @@ public sealed class MainWindow : Window, IDisposable
 
         Divider();
         if (Tab("S", Config.ShowSmall, "sz-s")) { Config.ShowSmall = !Config.ShowSmall; changed = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Small plots");
+        if (ImGui.IsItemHovered()) Theme.Tooltip("Small plots");
         if (Tab("M", Config.ShowMedium, "sz-m")) { Config.ShowMedium = !Config.ShowMedium; changed = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Medium plots");
+        if (ImGui.IsItemHovered()) Theme.Tooltip("Medium plots");
         if (Tab("L", Config.ShowLarge, "sz-l")) { Config.ShowLarge = !Config.ShowLarge; changed = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Large plots");
+        if (ImGui.IsItemHovered()) Theme.Tooltip("Large plots");
 
         Divider();
         if (Tab("Private", Config.ShowPrivate, "who-p")) { Config.ShowPrivate = !Config.ShowPrivate; changed = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Plots individuals can bid on");
+        if (ImGui.IsItemHovered()) Theme.Tooltip("Plots individuals can bid on");
         if (Tab("FC", Config.ShowFc, "who-fc")) { Config.ShowFc = !Config.ShowFc; changed = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Plots free companies can bid on");
+        if (ImGui.IsItemHovered()) Theme.Tooltip("Plots free companies can bid on");
 
         Divider();
         if (Tab("Biddable now", Config.OnlyBiddableNow, "bid-now")) { Config.OnlyBiddableNow = !Config.OnlyBiddableNow; changed = true; }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Hide plots in the results period or closed until the next entry period");
+        if (ImGui.IsItemHovered()) Theme.Tooltip("Hide plots in the results period or closed until the next entry period");
 
         if (changed) Config.Save();
     }
@@ -755,19 +755,19 @@ public sealed class MainWindow : Window, IDisposable
 
         if (hoveredNumber < 0)
         {
-            if (boardHovered) ImGui.SetTooltip("Market board");
+            if (boardHovered) Theme.Tooltip("Market board");
             return;
         }
         if (hovered != null)
         {
-            ImGui.SetTooltip($"Plot {hovered.PlotNumber + 1} · {HousingData.SizeName(hovered.Size)}\n{hovered.Price:N0} gil · {WhoText(hovered)}\n" +
+            Theme.Tooltip($"Plot {hovered.PlotNumber + 1} · {HousingData.SizeName(hovered.Size)}\n{hovered.Price:N0} gil · {WhoText(hovered)}\n" +
                              $"Bids: {hovered.LottoEntries?.ToString() ?? "?"}\nClick to select");
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) selected = hovered.Key;
         }
         else
         {
-            ImGui.SetTooltip($"Plot {hoveredNumber + 1} (owned)");
+            Theme.Tooltip($"Plot {hoveredNumber + 1} (owned)");
         }
     }
 

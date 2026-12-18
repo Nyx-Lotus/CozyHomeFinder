@@ -260,7 +260,7 @@ public sealed class SettingsWindow : Window
             var size = new Vector2(w, h + labelH);
             if (ImGui.InvisibleButton($"tile-{name}", size)) { choose(); plugin.Config.Save(); }
             var hovered = ImGui.IsItemHovered();
-            if (hovered) { ImGui.SetMouseCursor(ImGuiMouseCursor.Hand); ImGui.SetTooltip(tip); }
+            if (hovered) { ImGui.SetMouseCursor(ImGuiMouseCursor.Hand); Theme.Tooltip(tip); }
             var s = Effects.Animate(ImGui.GetID($"tile-{name}"), hovered, on);
             var r = 10f * S;
 
@@ -390,7 +390,7 @@ public sealed class SettingsWindow : Window
                     config.Save();
                 }
                 if (ImGui.IsItemHovered())
-                    ImGui.SetTooltip(effects ? $"{palette.Blurb}, with CozyMarket's glows, glass cards and button effects" : $"{palette.Blurb}, flat with no effects");
+                    Theme.Tooltip(effects ? $"{palette.Blurb}, with CozyMarket's glows, glass cards and button effects" : $"{palette.Blurb}, flat with no effects");
                 if (selected) ImGui.SetItemDefaultFocus();
                 var dl = ImGui.GetWindowDrawList();
                 var c = p + new Vector2(9 * S, h / 2f);

@@ -226,6 +226,26 @@ public static class Theme
         ImGui.PopStyleColor(pushedColors);
     }
 
+    // ── tooltips ──
+
+    /// <summary>
+    /// A themed tooltip. ImGui gives a tooltip the window padding in effect where it's opened, and the main and
+    /// settings windows draw full-bleed (zero padding), so plain SetTooltip put the text right on the border. This
+    /// sets its own padding, and wraps long text instead of letting the tooltip grow as wide as the line.
+    /// </summary>
+    public static void Tooltip(string text)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 8) * S);
+        ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 4) * S);
+        ImGui.BeginTooltip();
+        ImGui.PushTextWrapPos(ImGui.GetFontSize() * 26);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+        ImGui.EndTooltip();
+        ImGui.PopStyleVar(3);
+    }
+
     // ── cards ──
 
     /// <summary>
@@ -410,7 +430,7 @@ public static class Theme
             var ts = ImGui.CalcTextSize(icon);
             d.AddText(pos + (size - ts) / 2f, U(active ? Accent : hovered ? Text : Muted), icon);
         }
-        if (hovered) ImGui.SetTooltip(tooltip);
+        if (hovered) Tooltip(tooltip);
         return clicked;
     }
 
