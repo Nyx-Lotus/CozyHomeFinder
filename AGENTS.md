@@ -1,7 +1,8 @@
 # CozyHomeFinder
 
-Instructions for AI coding agents (Claude Code, Gemini CLI, Codex) working in this repo. One file for all of them:
-`CLAUDE.md` imports it, and Codex reads it natively.
+Instructions for AI coding agents (Claude Code, Gemini CLI, Codex, Antigravity) working in this repo. One file for all
+of them: `CLAUDE.md` imports it, `.gemini/settings.json` points Gemini at it, Codex and Antigravity read it directly.
+This repo is public, so nothing private goes in here.
 
 CozyHomeFinder is a public FFXIV Dalamud plugin, under the MIT license, shown in game as by "Mihko". It lists open housing
 plots on the logged-in character's home world (the only world it can bid on) from PaissaDB, with filters, a ward map,
@@ -10,7 +11,7 @@ feature from the user's side.
 
 ## Layout
 
-All the code is in `CozyHomeFinder/` (Dalamud API 15, `Dalamud.NET.Sdk/15.0.0`, .NET 10, `Dalamud.Bindings.ImGui`).
+The plugin's code is in `CozyHomeFinder/` (Dalamud API 15, `Dalamud.NET.Sdk/15.0.0`, .NET 10, `Dalamud.Bindings.ImGui`).
 
 - `Plugin.cs`: services, commands (`/homefinder`, `/chf`), fonts, theme, Go (`SendGo`, `LifestreamLine`, `DescribeGo`).
 - `MainWindow.cs`: the main window: header and phase indicator, Your bids strip, filters, plot list, ward map (zoom,
@@ -24,10 +25,14 @@ All the code is in `CozyHomeFinder/` (Dalamud API 15, `Dalamud.NET.Sdk/15.0.0`, 
 - `Reminders.cs`: the silent alert card after login (entries open and no bid; results in and not checked).
 - `GroupTravel.cs`: the optional "heading to" chat line and the listener that follows it. `ChatSender.cs` sends chat.
 - `HousingData.cs`: districts, plot pins from `HousingMapMarkerInfo`, map textures, market boards from `MapMarker`.
-- `Theme.cs`, `Effects.cs`, `Palettes.cs`: the look: six CozyMarket palettes (with or without effects), Zen Maru Gothic
-  fonts, cards, pills, phase indicators (seal, cycle bar, calendar), and CozyMarket's effects ported over.
+- `Theme.cs`, `Effects.cs`, `Palettes.cs`: the look: six palettes (each with effects or plain), Zen Maru Gothic fonts,
+  cards, pills, and phase indicators (seal, cycle bar, calendar).
 - `Configuration.cs`: settings (bump `Version` and migrate if a change breaks old configs).
 - `Assets/Fonts/`: Zen Maru Gothic, subset to Latin, embedded. Keep `ZenMaruGothic-OFL.txt` beside them.
+- `CozyHomeFinder.json`: the plugin manifest (name, punchline, description). The version comes from the `.csproj`.
+
+Outside that folder: `.github/workflows/release.yml` builds and releases, and `.github/feed_entry.py` writes the feed
+entry.
 
 ## Data facts worth knowing
 
@@ -43,7 +48,7 @@ All the code is in `CozyHomeFinder/` (Dalamud API 15, `Dalamud.NET.Sdk/15.0.0`, 
 - The /timers lottery wording and the placard prompt matching are English-client text and only partly confirmed in
   game. The /timers reader logs what it reads as `[Bids]` lines in dalamud.log; use those to tune it.
 
-## Build
+## Build (Windows, .NET 10 SDK)
 
 ```powershell
 dotnet build CozyHomeFinder/CozyHomeFinder.csproj -c Release
@@ -56,9 +61,8 @@ dotnet build CozyHomeFinder/CozyHomeFinder.csproj -c Release
 
 ## Testing in game
 
-Val tests changes through testing releases, not dev plugins: when a change needs checking in game, bump the version
-and push to `main` (see Releases below), so it reaches her as a testing build. Don't suggest loading the build as a
-dev plugin.
+Changes are tested in game through testing releases, not dev plugins: bump the version and push to `main` (see Releases
+below). Don't suggest loading the build as a dev plugin.
 
 ## Logs
 
@@ -68,18 +72,21 @@ character names).
 
 ## Releases (GitHub Actions, `.github/workflows/release.yml`)
 
-The feed is `https://repo.cozyatelier.moe` (Val's site, which merges this repo's feed entry with her other plugins').
-It reads `repo.json` from this repo's latest full release.
+This plugin's feed entry is `repo.json`, attached to this repo's latest full GitHub release. The workflow writes it;
+don't edit it by hand.
 
 1. Bump `<Version>` in `CozyHomeFinder/CozyHomeFinder.csproj` (patch steps: 0.9.3 -> 0.9.4; minor for a feature).
-2. Update `README.md` if a feature changed. The commit subjects since the last release become the changelog, so write
-   them for users.
-3. Push to `main`. The workflow builds every push; when the version has no release yet it publishes `v<Version>` as a
-   testing build (a pre-release). Only people with testing versions turned on in Dalamud get it.
-4. To make a tested version stable for everyone: `gh workflow run release.yml -f promote=X.Y.Z` (or Actions > Release >
-   Run workflow). `.github/feed_entry.py` keeps `repo.json` in step after every build and promotion.
-5. Verify the release has `latest.zip` and `repo.json`. Tag pushes may be blocked from some environments; the workflow
-   makes the tag itself, so don't push tags by hand.
+2. Update `README.md` if a feature changed. Every commit subject since the last release goes into the changelog, so
+   write them for users.
+3. Push to `main`. Every push builds; when the version has no release yet, the workflow also publishes `v<Version>` as a
+   testing build (a pre-release) and adds it to the feed entry's testing fields. It makes the tag itself, so don't push
+   tags by hand.
+4. Verify the new release has `latest.zip` and `repo.json`.
+5. Once a testing version is approved, promote it to stable. This makes the pre-release the latest full release:
+
+   ```powershell
+   gh workflow run release.yml -f promote=X.Y.Z
+   ```
 
 ## Conventions
 
@@ -90,13 +97,5 @@ It reads `repo.json` from this repo's latest full release.
 - Keep the custom look: no default Dalamud widgets where a themed one exists (`Theme.Pill`, `Theme.IconButton`,
   `Effects.Toggle`, cards). Every theme must stay readable, with effects on and off.
 - New alerts are silent (no sound, no chat line) unless asked, and stay out of duties and cutscenes.
-- Don't delete anything (releases, tags, files, branches) without a backup you've verified.
-
-## Commits
-
-- Author and committer: `Valerie Zarabozo <2290334+Nyx-Lotus@users.noreply.github.com>`, never Claude.
-- Disclose AI help with an `Assisted-by: Claude` trailer (or the agent's name). No `Co-authored-by:` trailer, and no
-  `Claude-Session:` lines or session links in commits or PR descriptions.
-- Subject line: what changed, from the user's side, with the version in parentheses when it bumps one, e.g.
-  `Zoom and pan the ward map (0.8.4)`. Body: why, in plain words.
-- Never rewrite or force-push `main` without Val's explicit OK.
+- Commit subjects say what changed from the user's side, with the version in parentheses when it bumps one, e.g.
+  `Zoom and pan the ward map (0.8.4)`. The body says why, in plain words.
