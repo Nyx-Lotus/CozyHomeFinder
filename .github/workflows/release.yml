@@ -1,20 +1,41 @@
 name: Release
 
-# Every push to main builds the plugin. When the <Version> in CozyHomeFinder.csproj has no release yet,
-# it creates release v<Version> with latest.zip attached. To release, bump the version and push.
+# Every push to main builds the plugin. When the <Version> in CozyHomeFinder.csproj has no release yet, it publishes
+# v<Version> as a testing build: a GitHub pre-release with latest.zip and its own repo.json. Only people who turned on
+# testing versions of the plugin in Dalamud get it; everyone else stays on the latest full release.
+#
+# To make a tested version the stable one for everyone, run this workflow by hand with the version to promote:
+#   gh workflow run release.yml -f promote=0.9.3
+# (or Actions > Release > Run workflow on GitHub). That turns the pre-release into the latest full release.
+#
+# The feed reads repo.json from the latest full release. After every build and every promotion,
+# .github/feed_entry.py rewrites that file: the stable entry, plus testing fields pointing at the newest pre-release.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      promote:
+        description: "Version to promote from testing to stable, e.g. 0.9.3. Leave empty to just build."
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
+# One run at a time, so two quick pushes can't both rewrite the feed entry at once.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
+    if: github.event_name == 'push' || inputs.promote == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the changelog needs the commits since the last release
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -43,18 +64,29 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Release
+      # The commit subjects since the previous release (testing or stable) become the changelog.
+      - name: Write the changelog
+        if: steps.version.outputs.new == 'true'
+        run: |
+          previous=$(git describe --tags --abbrev=0 HEAD 2>/dev/null || true)
+          git log --format='- %s' ${previous:+"$previous"..}HEAD > changelog.md
+          cat changelog.md
+
+      - name: Release as a testing build
         if: steps.version.outputs.new == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: CozyHomeFinder ${{ steps.version.outputs.tag }}
+          name: CozyHomeFinder ${{ steps.version.outputs.tag }} (testing)
           target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          body_path: changelog.md
           files: CozyHomeFinder/bin/Release/CozyHomeFinder/latest.zip
 
-      # repo.json is this plugin's entry for a Dalamud feed. cozyatelier.moe's feed reads it from the latest
-      # release, so releasing here is all it takes to update the feed.
-      - name: Attach the feed entry
+      # This release's own feed entry. While it's a pre-release, feed_entry.py copies its version, zip and changelog
+      # into the stable release's entry as the testing build; once promoted, this file becomes the stable entry.
+      - name: Attach the release's feed entry
         if: steps.version.outputs.new == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -69,8 +101,39 @@ jobs:
               "DownloadLinkInstall": url,
               "DownloadLinkUpdate": url,
               "DownloadLinkTesting": url,
+              "Changelog": open("changelog.md").read().strip(),
               "LastUpdate": int(time.time()),
           })
           json.dump([entry], open("repo.json", "w"), indent=2)
           PY
           gh release upload "$TAG" repo.json --clobber
+
+      - name: Update the feed entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/feed_entry.py
+
+  promote:
+    if: github.event_name == 'workflow_dispatch' && inputs.promote != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Promote the testing build to stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.promote }}
+        run: |
+          tag="v${VERSION#v}"
+          if [ "$(gh release view "$tag" --json isPrerelease -q .isPrerelease)" != "true" ]; then
+            echo "::error::$tag isn't a testing build (pre-release), so there's nothing to promote."
+            exit 1
+          fi
+          gh release edit "$tag" --prerelease=false --latest
+          gh release edit "$tag" --title "CozyHomeFinder $tag"
+          echo "Promoted $tag to stable."
+
+      - name: Update the feed entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/feed_entry.py
