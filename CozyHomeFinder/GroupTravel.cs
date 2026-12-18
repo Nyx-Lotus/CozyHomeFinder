@@ -41,23 +41,41 @@ public sealed class GroupTravel : IDisposable
         return $"{plugin.Config.GroupChannel} {Tag} Heading to {plugin.Paissa.WorldName}, {district} ward {plot.WardNumber + 1} plot {plot.PlotNumber + 1} ({HousingData.SizeName(plot.Size)})";
     }
 
+    /// <summary>
+    /// Go calls this with the line it is about to post, so the copy of it that comes back to us in the channel isn't
+    /// followed as if someone else had posted it (that sent us to the plot a second time).
+    /// </summary>
+    public void NoteOwnPost(string shareLine)
+    {
+        if (Parse(shareLine) is not { } own) return;
+        lastFollowed = own.Command;
+        lastFollowedAt = DateTime.UtcNow;
+    }
+
+    private static (string Command, string District, string Ward, string Plot)? Parse(string text)
+    {
+        if (!text.Contains(Tag)) return null;
+        var match = Line.Match(text);
+        if (!match.Success) return null;
+
+        var district = match.Groups["district"].Value;
+        var lifestreamDistrict = HousingData.Districts.First(d => d.Name.Replace("The ", "") == district).LifestreamName;
+        var ward = match.Groups["ward"].Value;
+        var plot = match.Groups["plot"].Value;
+        return ($"/li {match.Groups["world"].Value} {lifestreamDistrict} {ward} {plot}", district, ward, plot);
+    }
+
     private void OnChat(IHandleableChatMessage message)
     {
         try
         {
             if (!plugin.Config.GroupTravel || !Listens(message.LogKind, plugin.Config.GroupChannel)) return;
-            if (message.SourceKind == XivChatRelationKind.LocalPlayer) return; // our own Go already moved us
+            // SourceKind can't tell us whether we sent the line: the game only fills it in for battle and system
+            // messages, not party, FC or linkshell chat. NoteOwnPost covers our own lines instead.
+            if (Parse(message.Message.TextValue) is not { } line) return;
+            var (command, district, ward, plot) = line;
 
-            var text = message.Message.TextValue;
-            if (!text.Contains(Tag)) return;
-            var match = Line.Match(text);
-            if (!match.Success) return;
-
-            var district = match.Groups["district"].Value;
-            var lifestreamDistrict = HousingData.Districts.First(d => d.Name.Replace("The ", "") == district).LifestreamName;
-            var command = $"/li {match.Groups["world"].Value} {lifestreamDistrict} {match.Groups["ward"].Value} {match.Groups["plot"].Value}";
-
-            // Linkshell echoes and double posts shouldn't send us twice.
+            // Our own Go's line, linkshell echoes and double posts shouldn't send us twice.
             if (command == lastFollowed && DateTime.UtcNow - lastFollowedAt < TimeSpan.FromSeconds(10)) return;
             lastFollowed = command;
             lastFollowedAt = DateTime.UtcNow;
@@ -66,7 +84,7 @@ public sealed class GroupTravel : IDisposable
             Plugin.Framework.RunOnFrameworkThread(() =>
             {
                 if (Plugin.Commands.ProcessCommand(command))
-                    Plugin.Chat.Print($"[CozyHomeFinder] Following {who} to {district} ward {match.Groups["ward"].Value} plot {match.Groups["plot"].Value}.");
+                    Plugin.Chat.Print($"[CozyHomeFinder] Following {who} to {district} ward {ward} plot {plot}.");
                 else
                     Plugin.Chat.PrintError("[CozyHomeFinder] Couldn't follow: Lifestream isn't installed or isn't loaded.");
             });

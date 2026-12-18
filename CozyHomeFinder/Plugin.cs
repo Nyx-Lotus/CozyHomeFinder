@@ -123,6 +123,7 @@ public sealed class Plugin : IDalamudPlugin
                 return;
             }
             if (share == null) return;
+            Group.NoteOwnPost(share);
             var error = ChatSender.Send(share);
             if (error != null) Chat.PrintError($"[CozyHomeFinder] Couldn't post the plot for group travel: {error}");
         });
