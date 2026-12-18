@@ -54,11 +54,11 @@ dotnet build CozyHomeFinder/CozyHomeFinder.csproj -c Release
 - There's no test suite. Game-side code (addons, agents, chat, textures) can't be checked outside the game: say so
   instead of claiming it's tested, and check logic you can (regexes, date math, parsing) with a quick script.
 
-## Testing in game without a release
+## Testing in game
 
-Add `CozyHomeFinder/bin/Release/CozyHomeFinder/CozyHomeFinder.dll` under Dalamud Settings > Experimental >
-Dev Plugin Locations, then rebuild and reload from the dev plugin list. Turn the installed CozyHomeFinder off first so
-two copies don't run.
+Val tests changes through testing releases, not dev plugins: when a change needs checking in game, bump the version
+and push to `main` (see Releases below), so it reaches her as a testing build. Don't suggest loading the build as a
+dev plugin.
 
 ## Logs
 
