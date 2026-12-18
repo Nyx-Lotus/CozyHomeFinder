@@ -1,7 +1,7 @@
 # CozyHomeFinder
 
-Instructions for AI coding agents (Claude Code, Gemini CLI, Codex, Antigravity) working in this repo. One file for all
-of them: `CLAUDE.md` imports it, `.gemini/settings.json` points Gemini at it, Codex and Antigravity read it directly.
+Instructions for AI coding agents (Claude Code, Codex, Antigravity) working in this repo. One file for all of them:
+Claude Code reads it through `CLAUDE.md`, and Codex and Antigravity read it directly.
 This repo is public, so nothing private goes in here.
 
 CozyHomeFinder is a public FFXIV Dalamud plugin, under the MIT license, shown in game as by "Mihko". It lists open housing
