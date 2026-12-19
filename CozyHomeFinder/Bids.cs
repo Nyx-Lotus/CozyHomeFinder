@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using FFXIVClientStructs.FFXIV.Client.Game;
-using FFXIVClientStructs.FFXIV.Client.UI;
+using Lumina.Text.ReadOnly;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace CozyHomeFinder;
@@ -26,7 +26,7 @@ public sealed class BidRecord
     /// <summary>When the entry period this bid belongs to ended (Unix seconds); results run four days after it.</summary>
     public long EntryEndsUnix { get; set; }
     public DateTime BidAtUtc { get; set; }
-    /// <summary>Marked from the game's lottery prompt rather than by hand.</summary>
+    /// <summary>Detected from the game rather than by hand.</summary>
     public bool Automatic { get; set; }
 
     /// <summary>Read from the game's own lottery status (/timers), so it's certain, not inferred.</summary>
@@ -52,9 +52,7 @@ public sealed class BidRecord
 }
 
 /// <summary>
-/// Keeps the lottery bids each character made. The game keeps no list of your entries that a plugin can read, so bids are
-/// marked two ways: automatically when the placard's "enter the lottery for this plot" prompt opens (the plot nearest you
-/// in your current ward), or by hand with the bookmark on a row. One bid per character per lottery period, as in the game.
+/// Tracks bids from deposits, the game's timer detail and manual bookmarks.
 /// </summary>
 public sealed class Bids : IDisposable
 {
@@ -64,17 +62,19 @@ public sealed class Bids : IDisposable
     public Bids(Plugin plugin)
     {
         this.plugin = plugin;
-        Plugin.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, "SelectYesno", OnYesNo);
-        // The game's own record of your entry is only on screen: /timers (Estate) and its Housing Lottery Status detail.
-        foreach (var e in new[] { AddonEvent.PostSetup, AddonEvent.PostRefresh, AddonEvent.PostRequestedUpdate })
-            Plugin.AddonLifecycle.RegisterListener(e, OnAnyAddon);
+        foreach (var name in Windows)
+        {
+            Plugin.AddonLifecycle.RegisterListener(AddonEvent.PostSetup, name, ReadWindow);
+            Plugin.AddonLifecycle.RegisterListener(AddonEvent.PostDraw, name, ReadWindow);
+        }
+        Plugin.Framework.Update += CheckDeposit;
         Config.Bids.RemoveAll(b => b.Expired);
     }
 
     public void Dispose()
     {
-        Plugin.AddonLifecycle.UnregisterListener(AddonEvent.PostSetup, "SelectYesno", OnYesNo);
-        Plugin.AddonLifecycle.UnregisterListener(OnAnyAddon);
+        Plugin.Framework.Update -= CheckDeposit;
+        Plugin.AddonLifecycle.UnregisterListener(ReadWindow);
     }
 
     /// <summary>This period's bids across all your characters, newest first.</summary>
@@ -149,64 +149,79 @@ public sealed class Bids : IDisposable
         return DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 86400L * 86400L;
     }
 
-    // ───────────── automatic marking from the placard prompt ─────────────
+    private static readonly string[] Windows =
+    [
+        "ContentsInfo", "ContentsInfoDetail", "_NotificationHousingLottery", "HousingLottery", "HousingLotteryStatus", "SelectOk",
+        "HousingSignBoard", "SelectYesno", "SelectYesNoTextScroll", "CheckBoxDialogue",
+    ];
+    private readonly Dictionary<string, long> nextRead = new();
+    private static readonly Regex DepositRx = new(@"deposit\s+([\d,]+)\s+gil to enter the lottery for this", RegexOptions.IgnoreCase);
+    private sealed record Deposit(ulong Character, OpenPlot Plot, long Gil, long Price);
+    private Deposit? pending;
+    private long deadline;
+    private string lastDiagnostic = "";
 
-    private unsafe void OnYesNo(AddonEvent type, AddonArgs args)
+    // Opening a dialog alone doesn't mean the player submitted an entry.
+    private unsafe void CheckDeposit(Dalamud.Plugin.Services.IFramework framework)
     {
-        try
+        if (pending is not { } bid) return;
+        if (Environment.TickCount64 > deadline || bid.Character != Plugin.PlayerState.ContentId)
         {
-            var addon = (AddonSelectYesno*)args.Addon.Address;
-            if (addon == null || addon->PromptText == null) return;
-            var text = addon->PromptText->NodeText.ToString();
-            // English client wording: "Do you wish to deposit N gil to enter the lottery for this personal plot? ..."
-            if (!text.Contains("to enter the lottery for this", StringComparison.OrdinalIgnoreCase)) return;
-
-            var plot = PlotHere();
-            if (plot == null) return;
-            Mark(plot, automatic: true);
-            var name = HousingData.Get(plot.DistrictId)?.Name.Replace("The ", "") ?? "?";
-            Plugin.Chat.Print($"[CozyHomeFinder] Marked {name} ward {plot.WardNumber + 1} plot {plot.PlotNumber + 1} as {Plugin.PlayerState.CharacterName}'s bid. " +
-                              "If you backed out, unmark it in the list.");
+            pending = null;
+            return;
         }
-        catch (Exception ex)
-        {
-            Plugin.Log.Debug(ex, "Bids: couldn't read the yes/no prompt");
-        }
+        var inventory = InventoryManager.Instance();
+        if (inventory == null || bid.Gil - inventory->GetGil() != bid.Price) return;
+        pending = null;
+        if (Mine == null) Mark(bid.Plot, automatic: true);
     }
 
-    // ───────────── reading the game's lottery status (/timers) ─────────────
+    private unsafe void WatchDeposit(string text)
+    {
+        var match = DepositRx.Match(text);
+        if (!match.Success || !long.TryParse(match.Groups[1].Value.Replace(",", ""), out var price) || price <= 0) return;
+        deadline = Environment.TickCount64 + 10000;
+        var id = Plugin.PlayerState.ContentId;
+        if (pending is { } active && active.Character == id && active.Price == price) return;
+        var inventory = InventoryManager.Instance();
+        if (id == 0 || inventory == null || PlotHere() is not { } plot) return;
+        pending = new Deposit(id, plot, inventory->GetGil(), price);
+        Plugin.Log.Information("[Bids] Watching for a lottery deposit.");
+    }
 
     private static readonly Regex DistrictRx = new(@"(Mist|Lavender Beds|Goblet|Shirogane|Empyreum)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex WardRx = new(@"(?:Ward\s*(\d{1,2}))|(?:(\d{1,2})(?:st|nd|rd|th)?\s*Ward)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex PlotRx = new(@"(?:Plot\s*(\d{1,2}))|(?:(\d{1,2})(?:st|nd|rd|th)?\s*Plot)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex NumberRx = new(@"Lottery Number:?\s*(\d{1,5})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex WardRx = new(@"(?:Ward\s*(\d{1,2})(?!\d))|(?:(\d{1,2})(?:st|nd|rd|th)?\s*Ward)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex PlotRx = new(@"(?:Plot\s*(\d{1,2})(?!\d))|(?:(\d{1,2})(?:st|nd|rd|th)?\s*Plot)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex NumberRx = new(@"Lottery Number[:\s|]*([0-9,]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex Controls = new(@"[\x00-\x1F\x7F]+|\uFFFD", RegexOptions.Compiled);
-    private string lastSeenText = "";
 
-    /// <summary>
-    /// When /timers (ContentsInfo...) or another housing window shows lottery text, read it. With an entry pending, the
-    /// game lists the plot you entered for and your lottery number; that's saved as a confirmed bid for this character.
-    /// </summary>
-    private unsafe void OnAnyAddon(AddonEvent type, AddonArgs args)
+    // Server data can arrive after setup without another refresh event.
+    private unsafe void ReadWindow(AddonEvent type, AddonArgs args)
     {
         try
         {
             var name = args.AddonName;
-            if (!(name.StartsWith("ContentsInfo", StringComparison.Ordinal) || name.Contains("Housing", StringComparison.Ordinal) || name.Contains("Lottery", StringComparison.Ordinal)))
-                return;
+            var now = Environment.TickCount64;
+            if (type == AddonEvent.PostDraw && now < nextRead.GetValueOrDefault(name)) return;
+            nextRead[name] = now + 350;
             var addon = (AtkUnitBase*)args.Addon.Address;
-            if (addon == null) return;
+            if (addon == null || !Plugin.PlayerState.IsLoaded) return;
             var text = new StringBuilder();
             CollectText(&addon->UldManager, text, 0);
             var all = text.ToString();
-            if (!all.Contains("Lottery", StringComparison.OrdinalIgnoreCase) || all == lastSeenText) return;
-            lastSeenText = all;
-            // Kept in the Dalamud log so the reader can be checked against what the game actually shows.
-            Plugin.Log.Information($"[Bids] {name} lottery text: {all}");
-            // Only your own status counts: /timers, or a window showing your lottery number. A plot's placard also
-            // names its ward and plot, and reading that would mark plots you only looked at.
-            if (name.StartsWith("ContentsInfo", StringComparison.Ordinal) || NumberRx.IsMatch(all))
-                ParseStatus(all);
+            if (name is "SelectYesno" or "SelectYesNoTextScroll" or "CheckBoxDialogue")
+            {
+                WatchDeposit(all);
+                return;
+            }
+            var timer = name.StartsWith("ContentsInfo", StringComparison.Ordinal) || name.Contains("HousingLottery", StringComparison.Ordinal);
+            if (timer && (type == AddonEvent.PostSetup || all.Contains("Lottery", StringComparison.OrdinalIgnoreCase)))
+            {
+                var diagnostic = $"{name}: current entry label={all.Contains("Current Entry")}, number={NumberRx.IsMatch(all)}, address={Address(all) != null}";
+                if (diagnostic != lastDiagnostic) Plugin.Log.Information($"[Bids] {diagnostic}");
+                lastDiagnostic = diagnostic;
+            }
+            if (ReadEntry(all, timer) is { } entry) Confirm(entry.Key, entry.Number);
         }
         catch (Exception ex)
         {
@@ -220,10 +235,10 @@ public sealed class Bids : IDisposable
         for (var i = 0; i < uld->NodeListCount; i++)
         {
             var node = uld->NodeList[i];
-            if (node == null) continue;
+            if (node == null || !node->IsVisible()) continue;
             if (node->Type == NodeType.Text)
             {
-                var t = Controls.Replace(((AtkTextNode*)node)->NodeText.ToString(), " ").Trim();
+                var t = Controls.Replace(new ReadOnlySeStringSpan(((AtkTextNode*)node)->NodeText.AsSpan()).ExtractText(), " ").Trim();
                 if (t.Length > 0) into.Append(t).Append(" | ");
             }
             else if ((int)node->Type >= 1000)
@@ -234,8 +249,16 @@ public sealed class Bids : IDisposable
         }
     }
 
-    /// <summary>Finds "district … ward … plot …" and the lottery number in the status text, and records the bid.</summary>
-    private void ParseStatus(string text)
+    internal static (PlotKey Key, int? Number)? ReadEntry(string text, bool timer)
+    {
+        int? number = int.TryParse(NumberRx.Match(text).Groups[1].Value.Replace(",", ""), out var n) && n > 0 ? n : null;
+        // A placard has an address even if all you did was look at it.
+        if (number == null && !(timer && text.Contains("Current Entry", StringComparison.OrdinalIgnoreCase))) return null;
+        if (Address(text) is not { } key) return null;
+        return (key, number);
+    }
+
+    private static PlotKey? Address(string text)
     {
         // Each field of the window is separated by " | "; look at each, then at the whole, for an address.
         foreach (var chunk in text.Split(" | ").Append(text))
@@ -250,17 +273,29 @@ public sealed class Bids : IDisposable
             var wardNo = int.Parse(ward.Groups[1].Success ? ward.Groups[1].Value : ward.Groups[2].Value) - 1;
             var plotNo = int.Parse(plotMatch.Groups[1].Success ? plotMatch.Groups[1].Value : plotMatch.Groups[2].Value) - 1;
             if (wardNo is < 0 or > 29 || plotNo is < 0 or > 59) continue;
-            int? number = NumberRx.Match(text) is { Success: true } n ? int.Parse(n.Groups[1].Value) : null;
-
-            var key = new PlotKey(d.TerritoryId, wardNo, plotNo);
-            if (Mine is { } existing && existing.Key == key && existing.Confirmed && existing.LotteryNumber == number) return;
-            var plot = plugin.Paissa.Snapshot.FirstOrDefault(p => p.Key == key)
-                       ?? new OpenPlot { WorldId = plugin.Paissa.WorldId, DistrictId = d.TerritoryId, WardNumber = wardNo, PlotNumber = plotNo, Size = -1 };
-            Mark(plot, automatic: true, confirmed: true, lotteryNumber: number);
-            Plugin.Chat.Print($"[CozyHomeFinder] Found {Plugin.PlayerState.CharacterName}'s lottery entry: {d.Name.Replace("The ", "")} ward {wardNo + 1} plot {plotNo + 1}" +
-                              (number is { } x ? $", lottery number {x}." : "."));
-            return;
+            return new PlotKey(d.TerritoryId, wardNo, plotNo);
         }
+        return null;
+    }
+
+    private void Confirm(PlotKey key, int? number)
+    {
+        if (Plugin.PlayerState.ContentId == 0 || LotteryClock.HomeWorldId == 0) return;
+        if (Mine is { } existing && existing.Key == key)
+        {
+            // A partial redraw must not erase the number or reset a checked result.
+            if (existing.Confirmed && (number == null || existing.LotteryNumber == number)) return;
+            existing.Confirmed = true;
+            existing.LotteryNumber = number ?? existing.LotteryNumber;
+            Config.Save();
+        }
+        else
+        {
+            var plot = plugin.Paissa.Snapshot.FirstOrDefault(p => p.Key == key && p.WorldId == LotteryClock.HomeWorldId)
+                       ?? new OpenPlot { WorldId = LotteryClock.HomeWorldId, DistrictId = key.DistrictId, WardNumber = key.Ward, PlotNumber = key.Plot, Size = -1 };
+            Mark(plot, automatic: true, confirmed: true, lotteryNumber: number);
+        }
+        Plugin.Log.Information("[Bids] Confirmed a lottery entry from the game.");
     }
 
     /// <summary>The open plot nearest you in the ward you're standing in, as PaissaDB has it (or a bare stand-in).</summary>

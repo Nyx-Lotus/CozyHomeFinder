@@ -236,6 +236,14 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawList(PaissaClient paissa)
     {
+        var looking = Config.LotteryReminders;
+        if (Effects.Toggle("Looking to buy##reminders", ref looking))
+        {
+            Config.LotteryReminders = looking;
+            Config.Save();
+        }
+        if (ImGui.IsItemHovered())
+            Theme.Tooltip("Remind me to bid and to check results for a claim or refund. Applies to all characters.");
         DrawYourBids(paissa);
         DrawFilters();
         ImGui.Dummy(new Vector2(1, 6 * S));
@@ -411,7 +419,7 @@ public sealed class MainWindow : Window, IDisposable
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
                 Theme.Tooltip((bid.Confirmed ? "Read from the game's lottery status (/timers)"
-                                  : bid.Automatic ? "Marked when the lottery prompt opened at the placard" : "Marked by hand")
+                                  : bid.Automatic ? "Detected from the lottery deposit at the placard" : "Marked by hand")
                                  + $" on {bid.BidAtUtc.ToLocalTime():g}");
             }
 
