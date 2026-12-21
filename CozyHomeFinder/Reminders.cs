@@ -43,7 +43,7 @@ public sealed class Reminders : IDisposable
             showFrom = id == 0 ? DateTime.MaxValue : DateTime.UtcNow + SettleAfterLogin;
             if (id != 0) FetchPeriod(LotteryClock.HomeWorldId);
         }
-        if (id == 0 || !plugin.Config.LotteryReminders || DateTime.UtcNow < showFrom) return;
+        if (!plugin.Config.RemindersEnabled(id) || DateTime.UtcNow < showFrom) return;
         if (DateTime.UtcNow >= nextEvaluate)
         {
             nextEvaluate = DateTime.UtcNow.AddSeconds(1);

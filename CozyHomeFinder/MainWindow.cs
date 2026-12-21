@@ -236,14 +236,18 @@ public sealed class MainWindow : Window, IDisposable
 
     private void DrawList(PaissaClient paissa)
     {
-        var looking = Config.LotteryReminders;
-        if (Effects.Toggle("Looking to buy##reminders", ref looking))
+        var characterId = Plugin.PlayerState.ContentId;
+        if (characterId != 0)
         {
-            Config.LotteryReminders = looking;
-            Config.Save();
+            var looking = Config.RemindersEnabled(characterId);
+            if (Effects.Toggle("Looking to buy##reminders", ref looking))
+            {
+                Config.LotteryRemindersByCharacter[characterId] = looking;
+                Config.Save();
+            }
+            if (ImGui.IsItemHovered())
+                Theme.Tooltip("Remind me to bid and check results for a claim or refund on this character only.");
         }
-        if (ImGui.IsItemHovered())
-            Theme.Tooltip("Remind me to bid and to check results for a claim or refund. Applies to all characters.");
         DrawYourBids(paissa);
         DrawFilters();
         ImGui.Dummy(new Vector2(1, 6 * S));
