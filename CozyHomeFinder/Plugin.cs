@@ -32,25 +32,19 @@ public sealed class Plugin : IDalamudPlugin
     public LotteryClock Lottery { get; }
     public Reminders Reminders { get; }
     private readonly MainWindow mainWindow;
-    private readonly SettingsWindow settingsWindow;
     private uint trackedWorld = uint.MaxValue;
 
     public Plugin()
     {
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
-        Theme.LoadFonts();
-        Theme.Apply(Palette.Find(Config.ThemeName));
-        Effects.Enabled = Config.ThemeEffects;
-        Effects.ReduceMotion = Config.ReduceMotion;
-        Effects.SmoothGlows = Config.SmoothGlows;
+        if (Config.Update()) Config.Save();
+        Look.LoadFonts();
         Group = new GroupTravel(this);
         Lottery = new LotteryClock(this);
         Bids = new Bids(this);
         Reminders = new Reminders(this);
         mainWindow = new MainWindow(this);
-        settingsWindow = new SettingsWindow(this);
         Windows.AddWindow(mainWindow);
-        Windows.AddWindow(settingsWindow);
 
         var help = new CommandInfo(OnCommand) { HelpMessage = "Open CozyHomeFinder. \"/homefinder settings\" opens its settings." };
         Commands.AddHandler(Command, help);
@@ -62,12 +56,12 @@ public sealed class Plugin : IDalamudPlugin
         Framework.Update += OnUpdate;
     }
 
-    public void OpenMain() => mainWindow.IsOpen = true;
-    public void OpenSettings() => settingsWindow.IsOpen = true;
+    public void OpenMain() => mainWindow.ShowPlots();
+    public void OpenSettings() => mainWindow.ShowSettings();
 
     private void OnCommand(string command, string args)
     {
-        if (args.Trim().Equals("settings", StringComparison.OrdinalIgnoreCase)) settingsWindow.Toggle();
+        if (args.Trim().Equals("settings", StringComparison.OrdinalIgnoreCase)) mainWindow.ToggleSettings();
         else mainWindow.Toggle();
     }
 
@@ -143,6 +137,6 @@ public sealed class Plugin : IDalamudPlugin
         Reminders.Dispose();
         Bids.Dispose();
         Paissa.Dispose();
-        Theme.DisposeFonts();
+        Look.DisposeFonts();
     }
 }

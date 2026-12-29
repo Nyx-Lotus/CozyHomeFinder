@@ -13,10 +13,10 @@ feature from the user's side.
 
 The plugin's code is in `CozyHomeFinder/` (Dalamud API 15, `Dalamud.NET.Sdk/15.0.0`, .NET 10, `Dalamud.Bindings.ImGui`).
 
-- `Plugin.cs`: services, commands (`/homefinder`, `/chf`), fonts, theme, Go (`SendGo`, `LifestreamLine`, `DescribeGo`).
-- `MainWindow.cs`: the main window: header and phase indicator, Your bids strip, filters, plot list, ward map (zoom,
-  pan, plot pins, market boards).
-- `SettingsWindow.cs`: the settings window (cards of rows; picture tiles for visual options).
+- `Plugin.cs`: services, commands (`/homefinder`, `/chf`), Go (`SendGo`, `LifestreamLine`, `DescribeGo`).
+- `MainWindow.cs`: the window: the strip (Plots and Settings tabs, world and live status, refresh and map buttons) and the
+  Plots page: lottery period, your bids, filters, district tabs, plot list, ward map (zoom, pan, plot pins, market boards).
+- `SettingsPage.cs`: the Settings page (the other half of `MainWindow`): panels of rows, and picture tiles for visual options.
 - `PaissaClient.cs`: PaissaDB REST fetch and websocket, reconnects, periodic full refresh, `FetchStatusAsync`.
 - `Models.cs`: PaissaDB JSON models (snake_case), `PlotKey`, `LotteryStatus`.
 - `Lottery.cs`: `LotteryClock`, which works out the lottery period with the plot list closed (one known entry-period
@@ -25,10 +25,14 @@ The plugin's code is in `CozyHomeFinder/` (Dalamud API 15, `Dalamud.NET.Sdk/15.0
 - `Reminders.cs`: the silent alert card after login (entries open and no bid; results in and not checked).
 - `GroupTravel.cs`: the optional "heading to" chat line and the listener that follows it. `ChatSender.cs` sends chat.
 - `HousingData.cs`: districts, plot pins from `HousingMapMarkerInfo`, map textures, market boards from `MapMarker`.
-- `Theme.cs`, `Effects.cs`, `Palettes.cs`: the look: six palettes (each with effects or plain), Zen Maru Gothic fonts,
-  cards, pills, and phase indicators (seal, cycle bar, calendar).
-- `Configuration.cs`: settings (bump `Version` and migrate if a change breaks old configs).
-- `Assets/Fonts/`: Zen Maru Gothic, subset to Latin, embedded. Keep `ZenMaruGothic-OFL.txt` beside them.
+- `Palette.cs`, `Theme.cs`, `Backdrop.cs`, `Chassis.cs`, `Tables.cs`, `TextWrap.cs`: the look shared with CozyMarket and
+  CozyCrafter: six themes (Nyx, Aurum, Plum, Aether, Charcoal, Miku; each can be plain), the strip and its tabs, glows,
+  tables, and controls. These are copies of CozyCrafter's files with a few additions (`Palette.Find` and `RowPicked`;
+  sorting and `RowButton` in `Tables`). Keep them close to the originals, so a fix there can be copied here.
+- `Look.cs`: this plugin's side of the look: loads the fonts, applies the theme around a draw, small shared helpers.
+- `PeriodIndicator.cs`: the lottery period as a seal, cycle bar or calendar.
+- `Configuration.cs`: settings (if a change breaks old ones, raise `Newest` and convert them in `Update`).
+- `Assets/Fonts/`: Outfit, embedded. Keep `Outfit-OFL.txt` beside them.
 - `CozyHomeFinder.json`: the plugin manifest (name, punchline, description). The version comes from the `.csproj`.
 
 Outside that folder: `.github/workflows/release.yml` builds and releases, and `.github/feed_entry.py` writes the feed
@@ -92,10 +96,11 @@ don't edit it by hand.
 
 - User-facing text: plain, specific words. No references to specific people or real houses (no example addresses
   anyone owns); example plots in the UI and docs are made up.
-- Settings go in the settings window as a card row (name and description left, control right). Visual choices get
-  picture tiles, not text links.
-- Keep the custom look: no default Dalamud widgets where a themed one exists (`Theme.Pill`, `Theme.IconButton`,
-  `Effects.Toggle`, cards). Every theme must stay readable, with effects on and off.
+- Settings go on the Settings page as a row in a panel (`Chassis.SettingToggle`, `Chassis.SettingCombo`: name and
+  description left, control right). Visual choices get picture tiles, not text links.
+- Keep the custom look: no default Dalamud widgets where a themed one exists (`Chassis.Button`, `Chassis.Filter`,
+  `Chassis.Toggle`, `Chassis.Check`, `Look.IconButton`, `Tables`). The bright accent button (`primary: true`) is only for
+  the one main action. Every theme must stay readable, plain or not.
 - New alerts are silent (no sound, no chat line) unless asked, and stay out of duties and cutscenes.
 - Commit subjects say what changed from the user's side, with the version in parentheses when it bumps one, e.g.
   `Zoom and pan the ward map (0.8.4)`. The body says why, in plain words.

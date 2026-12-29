@@ -1,21 +1,21 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
-using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Textures;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 
 namespace CozyHomeFinder;
 
 /// <summary>
-/// The main window in the Ledger &amp; Seal look: a header with the wordmark and the lottery period, ledger-tab
-/// filters, ruled plot rows, and the ward map as a framed print beside them. Everything is custom drawn
-/// (see <see cref="Theme"/>); ImGui supplies the input.
+/// The window: a strip with its two pages and the world's status, then the page. Plots has the lottery period, your bids, and the
+/// ward map beside the list. Settings is in SettingsPage.cs. The look is shared with CozyMarket and CozyCrafter (see <see cref="Look"/>).
 /// </summary>
-public sealed class MainWindow : Window, IDisposable
+public sealed partial class MainWindow : Window, IDisposable
 {
     private readonly Plugin plugin;
     private Configuration Config => plugin.Config;
+    private bool showSettings;
 
     private int seenVersion = -1;
     private int seenFilterHash;
@@ -28,441 +28,351 @@ public sealed class MainWindow : Window, IDisposable
     private Vector2 mapPan;
     private bool mapDragging;
     private const float MaxMapZoom = 6f;
-    private Column sortColumn = Column.Bids;
-    private bool sortAscending = true;
-    private float listInkedAt;
-    private bool hadPlots;
 
-    private enum Column { District, Ward, Plot, Size, Price, Who, Bids }
-    private static readonly (Column Col, string Name, float Weight)[] Columns =
-    {
-        (Column.District, "District", 2.3f), (Column.Ward, "Ward", 0.85f), (Column.Plot, "Plot", 0.85f),
-        (Column.Size, "Size", 1.15f), (Column.Price, "Price", 1.75f), (Column.Who, "Who", 1.1f), (Column.Bids, "Bids", 0.9f),
-    };
+    // The list's columns, in order. Sorting remembers one of these.
+    private const int ByDistrict = 0, ByWard = 1, ByPlot = 2, BySize = 3, ByPrice = 4, ByWho = 5, ByBids = 6;
+    private readonly Tables.Sorting sort = new() { Column = ByBids };
 
-    private static float S => Theme.S;
+    private const float RowHeight = 36, HandleWidth = 14, NarrowestList = 515, NarrowestMap = 160;
+    private static float S => ImGuiHelpers.GlobalScale;
+    private static Palette P => Chassis.P;
+    private static uint U(Vector4 color) => Look.U(color);
+    private static uint U(Vector4 color, float alpha) => Look.U(color, alpha);
+    private static string Icon(FontAwesomeIcon icon) => icon.ToIconString();
 
-    public MainWindow(Plugin plugin) : base("CozyHomeFinder###CozyHomeFinderMain",
-        ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+    public MainWindow(Plugin plugin) : base("CozyHomeFinder###CozyHomeFinderMain", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         this.plugin = plugin;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(900, 560), MaximumSize = new Vector2(4000, 4000) };
-        Size = new Vector2(1200, 760);
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(720, 420), MaximumSize = new Vector2(4000, 4000) };
+        Size = new Vector2(860, 600);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
 
     public void Dispose() { }
 
-    public override void OnOpen()
-    {
-        Theme.OpenedAt = Theme.Now;
-        listInkedAt = Theme.Now;
-    }
+    public void ShowPlots() { showSettings = false; IsOpen = true; }
+    public void ShowSettings() { showSettings = true; IsOpen = true; }
+    public void ToggleSettings() { if (IsOpen && showSettings) IsOpen = false; else ShowSettings(); }
 
-    public override void PreDraw() => Theme.PushStyle(fullBleed: true);
-    public override void PostDraw() => Theme.PopStyle();
+    private IDisposable? look;
+    public override void PreDraw()
+    {
+        look = Look.Use(Config);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero); // the strip reaches the window's edges
+    }
+    public override void PostDraw()
+    {
+        ImGui.PopStyleVar();
+        look?.Dispose();
+        look = null;
+    }
 
     public override void Draw()
     {
-        using var font = Theme.Body.Push();
         var paissa = plugin.Paissa;
         RefreshShown(paissa);
+        // Below Dalamud's title bar, so its name and buttons stay visible.
+        var origin = ImGui.GetWindowPos();
+        Backdrop.Draw(ImGui.GetWindowDrawList(), origin + new Vector2(0, ImGui.GetCursorStartPos().Y), origin + ImGui.GetWindowSize());
+        DrawStrip(paissa);
 
-        var winPos = ImGui.GetWindowPos();
-        var winSize = ImGui.GetWindowSize();
-        var pad = 22f * S;
-        var headerH = 96f * S;
-        DrawHeader(paissa, winPos, winSize, headerH, pad);
-
-        var bodyPos = winPos + new Vector2(pad, headerH + 18 * S);
-        var body = new Vector2(winSize.X - pad * 2, winSize.Y - headerH - 18 * S - pad);
-        if (body.X < 100 || body.Y < 100) return;
-
-        ImGui.SetCursorScreenPos(bodyPos);
-        if (paissa.WorldId == 0)
-        {
-            if (Theme.BeginCard("##empty", body))
-                CenteredMessage("Log in to see open plots on your character's home world.");
-            Theme.EndCard();
-            return;
-        }
-
-        if (!Config.ShowMap)
-        {
-            if (Theme.BeginCard("##list", body)) DrawList(paissa);
-            Theme.EndCard();
-            return;
-        }
-
-        var handleW = 16f * S;
-        var mapW = Math.Clamp(Config.MapWidth * S, 300 * S, Math.Max(300 * S, body.X * 0.55f));
-        var listW = body.X - mapW - handleW;
-
-        if (Config.MapOnLeft)
-        {
-            if (Theme.BeginCard("##map", new Vector2(mapW, body.Y))) DrawMap(paissa);
-            Theme.EndCard();
-            ImGui.SameLine(0, 0);
-            Handle(handleW, body.Y, +1);
-            ImGui.SameLine(0, 0);
-            if (Theme.BeginCard("##list", new Vector2(listW, body.Y))) DrawList(paissa);
-            Theme.EndCard();
-        }
-        else
-        {
-            if (Theme.BeginCard("##list", new Vector2(listW, body.Y))) DrawList(paissa);
-            Theme.EndCard();
-            ImGui.SameLine(0, 0);
-            Handle(handleW, body.Y, -1);
-            ImGui.SameLine(0, 0);
-            if (Theme.BeginCard("##map", new Vector2(mapW, body.Y))) DrawMap(paissa);
-            Theme.EndCard();
-        }
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 9) * S);
+        ImGui.BeginChild(showSettings ? "SettingsPage" : "PlotsPage", Vector2.Zero, false, ImGuiWindowFlags.AlwaysUseWindowPadding | (showSettings ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse));
+        ImGui.PopStyleVar();
+        // Tooltips and menus take their padding from here. The window's own is 0.
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 9) * S);
+        if (showSettings) DrawSettingsPage();
+        else if (paissa.WorldId == 0) Look.Centered(ImGui.GetCursorScreenPos(), ImGui.GetCursorScreenPos() + ImGui.GetContentRegionAvail(), "Log in to see open plots on your character's home world.");
+        else DrawPlotsPage(paissa);
+        ImGui.PopStyleVar();
+        ImGui.EndChild();
     }
 
-    /// <summary>The gap between the cards; drag it to resize the map. direction: +1 when the map is on the left.</summary>
-    private void Handle(float width, float height, int direction)
+    // ───────────────────────────── the strip ─────────────────────────────
+
+    /// <summary>The two pages, and at the right the world, whether its list is live, and the buttons for the list and the map.</summary>
+    private void DrawStrip(PaissaClient paissa)
     {
-        var pos = ImGui.GetCursorScreenPos();
-        ImGui.InvisibleButton("##split", new Vector2(width, height));
-        var hot = ImGui.IsItemHovered() || ImGui.IsItemActive();
-        if (hot) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEw);
-        if (ImGui.IsItemActive() && ImGui.GetIO().MouseDelta.X != 0)
-            Config.MapWidth = Math.Clamp(Config.MapWidth + direction * ImGui.GetIO().MouseDelta.X / S, 300f, 1200f);
-        if (ImGui.IsItemDeactivated()) Config.Save();
+        var d = ImGui.GetWindowDrawList(); var min = ImGui.GetCursorScreenPos(); var max = min + new Vector2(ImGui.GetContentRegionAvail().X, 40 * S); var middle = min.Y + 20 * S;
+        const string plots = "Plots##TabPlots", settings = "Settings##TabSettings"; var gap = 4 * S;
+        // The strip is dark except at the open tab, and one line runs along its bottom edge and around that tab.
+        var open = min.X + 10 * S + (showSettings ? Chassis.TabWidth(plots) + gap : 0);
+        Backdrop.Bar(d, min, max, Backdrop.TabShape.Of(open, open + Chassis.TabWidth(showSettings ? settings : plots), middle - 15 * S, MathF.Round(max.Y) - 1));
+        ImGui.SetCursorScreenPos(new(min.X + 10 * S, middle - 15 * S));
+        if (Chassis.Tab(plots, Icon(FontAwesomeIcon.Home), !showSettings)) showSettings = false;
+        ImGui.SameLine(0, gap);
+        if (Chassis.Tab(settings, Icon(FontAwesomeIcon.Cog), showSettings)) showSettings = true;
+        var tabs = ImGui.GetItemRectMax().X;
 
-        var d = ImGui.GetWindowDrawList();
-        var cx = pos.X + width / 2f;
-        var cy = pos.Y + height / 2f;
-        d.AddLine(new Vector2(cx, cy - 18 * S), new Vector2(cx, cy + 18 * S), Theme.U(hot ? Theme.Accent : Theme.Rule), 3f * S);
-    }
-
-    private static void CenteredMessage(string message)
-    {
-        var region = ImGui.GetContentRegionAvail();
-        var size = Theme.Measure(Theme.Heading, message);
-        var pos = ImGui.GetCursorScreenPos() + new Vector2(Math.Max(0, (region.X - size.X) / 2f), Math.Max(0, (region.Y - size.Y) / 2f));
-        Theme.TextAt(Theme.Heading, pos, Theme.Faint, message);
-    }
-
-    // ───────────────────────────── header ─────────────────────────────
-
-    private void DrawHeader(PaissaClient paissa, Vector2 winPos, Vector2 winSize, float headerH, float pad)
-    {
-        var d = ImGui.GetWindowDrawList();
-        var top = winPos;
-        var bottom = winPos + new Vector2(winSize.X, headerH);
-        if (Effects.Enabled)
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(12, 9) * S);
+        var x = max.X - 10 * S;
+        void Place() { x -= 26 * S; ImGui.SetCursorScreenPos(new(x, middle - 13 * S)); }
+        if (!showSettings)
         {
-            // The backdrop's glows show through a translucent header; a travelling light runs along its lower edge.
-            Effects.Backdrop(winPos, winPos + winSize, 14f * S);
-            d.AddRectFilled(top, bottom, Theme.U(Theme.HeaderBg, 0.72f), 14f * S, ImDrawFlags.RoundCornersTop);
-            Effects.LightLine(new Vector2(top.X + pad, bottom.Y), new Vector2(bottom.X - pad, bottom.Y), 0.9f, 0.05f);
+            Place();
+            if (Look.IconButton("##map", Icon(FontAwesomeIcon.Map), Config.ShowMap ? "Hide the ward map" : "Show the ward map", Config.ShowMap)) { Config.ShowMap = !Config.ShowMap; Config.Save(); }
+            x -= gap;
         }
-        else
-        {
-            d.AddRectFilled(top, bottom, Theme.U(Theme.HeaderBg), 14f * S, ImDrawFlags.RoundCornersTop);
-            d.AddLine(new Vector2(top.X, bottom.Y), bottom, Theme.U(Theme.Line), S);
-        }
-
-        var titlePos = winPos + new Vector2(pad, 20 * S);
-        var titleSize = Theme.TextAt(Theme.Title, titlePos, Theme.Text, "CozyHomeFinder");
-        var subY = titlePos.Y + titleSize.Y + 4 * S;
-        var x = titlePos.X;
         if (paissa.WorldId != 0)
         {
-            x += Theme.Tracked(new Vector2(x, subY), $"{paissa.WorldName} · {paissa.Snapshot.Count} open · {shown.Count} shown · ", Theme.Muted);
-            var statusColor = paissa.Live ? Theme.Live : Theme.Warn;
-            if (Effects.Enabled && paissa.Live)
+            Place();
+            if (Look.IconButton("##refresh", Icon(FontAwesomeIcon.SyncAlt), paissa.CanRefresh ? "Fetch the whole list again (live updates keep it current on their own)" : "Fetched recently") && paissa.CanRefresh)
+                paissa.RequestRefresh();
+            x -= 6 * S;
+        }
+        var text = paissa.WorldId == 0 ? "Not logged in" : $"{paissa.WorldName}, {(paissa.Live ? $"{paissa.Snapshot.Count} open" : paissa.Status)}";
+        var wide = Chassis.Measure(Chassis.Small, text).X; var dot = paissa.WorldId == 0 ? 0 : 15 * S;
+        if (x - wide - dot > tabs + 8 * S)
+        {
+            Chassis.DrawText(d, Chassis.Small, x - wide, middle, P.Muted, text);
+            if (dot > 0)
             {
-                // A breathing dot ahead of "Live".
-                Effects.Pulse(new Vector2(x + 4 * S, subY + 7 * S), Theme.Live, 3);
-                x += 14 * S;
+                var center = new Vector2(x - wide - 10 * S, middle);
+                if (paissa.Live) Chassis.Pulse(d, center, P.Live); else d.AddCircleFilled(center, 3.5f * S, U(P.Warn), 16);
+                if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(new(center.X - 6 * S, middle - 10 * S), new(x, middle + 10 * S)))
+                    Chassis.Tip(paissa.LastError ?? (paissa.Live ? $"Live from PaissaDB. {shown.Count} of {paissa.Snapshot.Count} open plots match your filters." : paissa.Status));
             }
-            var w = Theme.Tracked(new Vector2(x, subY), paissa.Live ? "Live" : paissa.Status, statusColor);
-            if (paissa.LastError != null && ImGui.IsMouseHoveringRect(new Vector2(x, subY), new Vector2(x + w, subY + 14 * S)))
-                Theme.Tooltip(paissa.LastError);
+        }
+        ImGui.PopStyleVar();
+        ImGui.SetCursorScreenPos(new(min.X, max.Y)); ImGui.Dummy(Vector2.Zero); ImGui.SetCursorScreenPos(new(min.X, max.Y));
+    }
+
+    // ───────────────────────────── the Plots page ─────────────────────────────
+
+    private void DrawPlotsPage(PaissaClient paissa)
+    {
+        var at = ImGui.GetCursorScreenPos(); var end = at + ImGui.GetContentRegionAvail(); var gap = 8 * S;
+        at.Y = DrawTopRow(paissa, at, end.X) + gap;
+        at.Y = DrawYourBids(paissa, at, end);
+
+        var size = end - at;
+        if (size.X < 100 * S || size.Y < 60 * S) return;
+        if (!Config.ShowMap) { DrawList(paissa, at, size); return; }
+
+        // The list keeps the room its columns and tabs need, and the map gets at most the rest.
+        var most = Math.Max(NarrowestMap * S, size.X - (HandleWidth + NarrowestList) * S);
+        var map = new Vector2(Math.Clamp(Config.MapWidth * S, NarrowestMap * S, most), size.Y);
+        var list = size with { X = size.X - map.X - HandleWidth * S };
+        if (Config.MapOnLeft)
+        {
+            DrawMap(paissa, at, map);
+            Handle(at + new Vector2(map.X, 0), size.Y, map.X, most, +1);
+            DrawList(paissa, at + new Vector2(map.X + HandleWidth * S, 0), list);
         }
         else
         {
-            Theme.Tracked(new Vector2(x, subY), "Not logged in", Theme.Muted);
+            DrawList(paissa, at, list);
+            Handle(at + new Vector2(list.X, 0), size.Y, map.X, most, -1);
+            DrawMap(paissa, at + new Vector2(list.X + HandleWidth * S, 0), map);
         }
-
-        // Icons on the right, then the lottery period to their left.
-        var iconY = winPos.Y + (headerH - 34 * S) / 2f;
-        var ix = winPos.X + winSize.X - pad - 34 * S;
-        ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
-        if (Theme.IconButton(FontAwesomeIcon.Times.ToIconString(), "close", "Close")) IsOpen = false;
-        ix -= 46 * S;
-        ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
-        if (Theme.IconButton(FontAwesomeIcon.Cog.ToIconString(), "settings", "Settings")) plugin.OpenSettings();
-        ix -= 46 * S;
-        ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
-        if (Theme.IconButton(FontAwesomeIcon.Map.ToIconString(), "map", Config.ShowMap ? "Hide the ward map" : "Show the ward map"))
-        {
-            Config.ShowMap = !Config.ShowMap;
-            Config.Save();
-        }
-        ix -= 46 * S;
-        ImGui.SetCursorScreenPos(new Vector2(ix, iconY));
-        var canRefresh = paissa.WorldId != 0 && paissa.CanRefresh;
-        if (Theme.IconButton(FontAwesomeIcon.SyncAlt.ToIconString(), "refresh",
-                canRefresh ? "Fetch the whole list again (live updates keep it current on their own)" : "Fetched recently") && canRefresh)
-            paissa.RequestRefresh();
-
-        if (paissa.WorldId == 0) return;
-        var status = LotteryStatus.From(paissa.Snapshot);
-        var indicatorSize = Config.PhaseStyle switch
-        {
-            PhaseStyle.Seal => Theme.SealSize(status),
-            PhaseStyle.Calendar => Theme.CalendarSize,
-            _ => Theme.CycleSize,
-        };
-        var indicatorPos = new Vector2(ix - 20 * S - indicatorSize.X, winPos.Y + (headerH - indicatorSize.Y) / 2f);
-        switch (Config.PhaseStyle)
-        {
-            case PhaseStyle.Seal: Theme.Seal(indicatorPos, status); break;
-            case PhaseStyle.Calendar: Theme.Calendar(indicatorPos, status); break;
-            default: Theme.CycleBar(indicatorPos, status); break;
-        }
-
-        if (status is { } s && ImGui.IsMouseHoveringRect(indicatorPos, indicatorPos + indicatorSize))
-            Theme.Tooltip(s.Phase == LottoPhase.Entry
-                ? $"Bids can be placed at a plot's placard until {Local(s.UntilUnix):g}."
-                : $"Bidding is closed. Winners claim their plot and everyone else collects their refund until {Local(s.UntilUnix):g}.");
     }
 
-    // ───────────────────────────── list ─────────────────────────────
-
-    private void DrawList(PaissaClient paissa)
+    /// <summary>The gap between the map and the list; drag it to resize the map. direction: +1 when the map is on the left.</summary>
+    private void Handle(Vector2 pos, float height, float width, float most, int direction)
     {
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.InvisibleButton("##split", new Vector2(HandleWidth * S, height));
+        var hot = ImGui.IsItemHovered() || ImGui.IsItemActive();
+        if (hot) ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEw);
+        // From the width it has now, which can be less than the saved one in a small window.
+        if (ImGui.IsItemActive() && ImGui.GetIO().MouseDelta.X != 0)
+            Config.MapWidth = Math.Clamp(width + direction * ImGui.GetIO().MouseDelta.X, NarrowestMap * S, most) / S;
+        if (ImGui.IsItemDeactivated()) Config.Save();
+        var center = pos + new Vector2(HandleWidth * S, height) / 2;
+        ImGui.GetWindowDrawList().AddRectFilled(center - new Vector2(1.5f, 18) * S, center + new Vector2(1.5f, 18) * S, U(hot ? P.Accent : Look.Mix(P.Line, P.Muted, 0.3f)), 1.5f * S);
+    }
+
+    /// <summary>The lottery period, and the switch for this character's reminders. Returns where it ends.</summary>
+    private float DrawTopRow(PaissaClient paissa, Vector2 at, float right)
+    {
+        var d = ImGui.GetWindowDrawList(); var tall = PeriodIndicator.Height(Config.PhaseStyle); var middle = at.Y + tall / 2;
+        PeriodIndicator.Draw(Config.PhaseStyle, LotteryStatus.From(paissa.Snapshot), at);
         var characterId = Plugin.PlayerState.ContentId;
-        if (characterId != 0)
-        {
-            var looking = Config.RemindersEnabled(characterId);
-            if (Effects.Toggle("Looking to buy##reminders", ref looking))
-            {
-                Config.LotteryRemindersByCharacter[characterId] = looking;
-                Config.Save();
-            }
-            if (ImGui.IsItemHovered())
-                Theme.Tooltip("Remind me to bid and check results for a claim or refund on this character only.");
-            if (looking && !claimingNow && Config.SkipsPeriod(characterId, plugin.Bids.PeriodEnd()))
-            {
-                ImGui.SameLine(0, 14 * S);
-                ImGui.AlignTextToFramePadding();
-                ImGui.TextColored(Theme.Muted, "Skipping this period");
-                ImGui.SameLine(0, 8 * S);
-                if (Theme.Tab("Undo", true, "undo-skip"))
-                {
-                    Config.SkippedPeriods.Remove(characterId);
-                    Config.Save();
-                }
-                if (ImGui.IsItemHovered()) Theme.Tooltip("Remind me to bid this period after all.");
-            }
-        }
-        DrawYourBids(paissa);
-        DrawFilters();
-        ImGui.Dummy(new Vector2(1, 6 * S));
+        if (characterId == 0) return at.Y + tall;
 
-        var pos = ImGui.GetCursorScreenPos();
+        const string label = "Looking to buy";
+        var looking = Config.RemindersEnabled(characterId);
+        var x = right - 34 * S;
+        ImGui.SetCursorScreenPos(new(x, middle - ImGui.GetFrameHeight() / 2));
+        if (Chassis.Toggle("##reminders", ref looking)) { Config.LotteryRemindersByCharacter[characterId] = looking; Config.Save(); }
+        x -= 9 * S + Chassis.Measure(Chassis.Body, label).X;
+        Chassis.DrawText(d, Chassis.Body, x, middle, P.Text, label);
+        if (ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(new(x, middle - 11 * S), new(right, middle + 11 * S)))
+            Chassis.Tip("Remind me to bid and check results for a claim or refund on this character only.");
+
+        if (!looking || claimingNow || !Config.SkipsPeriod(characterId, plugin.Bids.PeriodEnd())) return at.Y + tall;
+        x -= 14 * S + Chassis.ButtonWidth("Undo");
+        ImGui.SetCursorScreenPos(new(x, middle - 11 * S));
+        if (Chassis.Button("Undo##skip", height: 22)) { Config.SkippedPeriods.Remove(characterId); Config.Save(); }
+        if (ImGui.IsItemHovered()) Chassis.Tip("Remind me to bid this period after all.");
+        const string skipping = "Skipping this period";
+        x -= 8 * S + Chassis.Measure(Chassis.Small, skipping).X;
+        if (x > PeriodEdge(at)) Chassis.DrawText(d, Chassis.Small, x, middle, P.PageMuted, skipping);
+        return at.Y + tall;
+    }
+    // The widest the period gets is about this, so the words beside it are left out before they'd run into it.
+    private static float PeriodEdge(Vector2 at) => at.X + 390 * S;
+
+    // ───────────────────────────── your bids ─────────────────────────────
+
+    /// <summary>
+    /// This period's bids across your characters, pinned above the list so they stay in view whatever it shows, with the bid count
+    /// (live while PaissaDB lists the plot, last known after) and Teleport to check the result at the placard. Returns where they end.
+    /// </summary>
+    private float DrawYourBids(PaissaClient paissa, Vector2 at, Vector2 end)
+    {
+        var bids = plugin.Bids.Current;
+        if (bids.Count == 0) return at.Y;
+        const float row = 40, gap = 6;
+        // Many characters' bids scroll, so the list keeps most of the page.
+        var needed = (bids.Count * (row + gap) - gap) * S; var room = Math.Max(row * S, (end.Y - at.Y) * 0.4f); var scrolls = needed > room;
+        ImGui.SetCursorScreenPos(at);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(7 * S, gap * S));
+        ImGui.BeginChild("##yourbids", new Vector2(end.X - at.X, Math.Min(needed, room)), false, scrolls ? ImGuiWindowFlags.None : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         var width = ImGui.GetContentRegionAvail().X;
-        var goW = 124f * S;
-        var colW = width - goW;
-        var totalWeight = Columns.Sum(c => c.Weight);
-        var xs = new float[Columns.Length];
-        var cx = 6 * S;
-        for (var i = 0; i < Columns.Length; i++) { xs[i] = cx; cx += colW * Columns[i].Weight / totalWeight; }
-
-        for (var i = 0; i < Columns.Length; i++)
+        foreach (var bid in bids)
         {
-            var (col, name, _) = Columns[i];
-            var label = sortColumn == col ? $"{name} {(sortAscending ? "↑" : "↓")}" : name;
-            var lw = Theme.MeasureTracked(label);
-            var at = new Vector2(pos.X + xs[i], pos.Y);
-            ImGui.SetCursorScreenPos(at);
-            if (ImGui.InvisibleButton($"sort{name}", new Vector2(Math.Max(lw, 10 * S), 18 * S)))
-            {
-                if (sortColumn == col) sortAscending = !sortAscending;
-                else { sortColumn = col; sortAscending = true; }
-            }
-            var hovered = ImGui.IsItemHovered();
-            if (hovered) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            Theme.Tracked(at, label, sortColumn == col ? Theme.Numeral : hovered ? Theme.Muted : Theme.Faint);
-        }
-        var ruleY = pos.Y + 26 * S;
-        Theme.InkRule(new Vector2(pos.X, ruleY), width, Theme.Rule, listInkedAt);
-
-        ImGui.SetCursorScreenPos(new Vector2(pos.X, ruleY + 6 * S));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
-        if (ImGui.BeginChild("##rows", new Vector2(width, Math.Max(40 * S, ImGui.GetContentRegionAvail().Y)), false))
-        {
-            if (shown.Count == 0)
-                CenteredMessage(paissa.Snapshot.Count == 0 ? "No open plots loaded yet."
-                    : claimingNow && Config.OnlyBiddableNow ? "Claiming period: no plots take bids until the next entry period."
-                    : "No plots match these filters.");
-            else
-            {
-                var rowsWidth = ImGui.GetContentRegionAvail().X;
-                for (var i = 0; i < shown.Count; i++) DrawRow(shown[i], i, rowsWidth, goW, xs);
-                ImGui.Dummy(new Vector2(1, 8 * S));
-            }
+            ImGui.PushID($"{bid.CharacterId}{bid.Key}");
+            DrawBid(paissa, bid, new Vector2(width, row * S));
+            ImGui.PopID();
         }
         ImGui.EndChild();
-        ImGui.PopStyleVar(2);
+        ImGui.PopStyleVar();
+        return at.Y + Math.Min(needed, room) + 8 * S;
     }
 
-    private void DrawRow(OpenPlot plot, int index, float width, float goW, float[] xs)
+    private void DrawBid(PaissaClient paissa, BidRecord bid, Vector2 size)
     {
-        var rowH = 50f * S;
-        var pos = ImGui.GetCursorScreenPos();
-        var d = ImGui.GetWindowDrawList();
-        var isSelected = selected == plot.Key;
-        var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - goW, rowH));
-        if (isSelected)
+        var d = ImGui.GetWindowDrawList(); var min = ImGui.GetCursorScreenPos(); var max = min + size; var middle = (min.Y + max.Y) / 2;
+        var plot = paissa.Snapshot.FirstOrDefault(p => p.Key == bid.Key && bid.WorldId == paissa.WorldId) ?? bid.AsPlot();
+        var clicked = ImGui.InvisibleButton("##bid", size); ImGui.SetItemAllowOverlap();
+        var hovered = ImGui.IsItemHovered();
+        if (clicked) selected = bid.Key;
+
+        var fill = Look.Mix(P.Surface, P.Accent, selected == bid.Key ? 0.28f : hovered ? 0.18f : 0.10f);
+        d.AddRectFilled(min, max, U(fill), Chassis.Corner * S);
+        if (!P.Flat) d.AddRect(min, max, U(P.Accent, 0.45f), Chassis.Corner * S);
+
+        // The buttons, from the right.
+        var x = max.X - 8 * S; var controls = false;
+        const string teleport = "Teleport";
+        x -= Chassis.ButtonWidth(teleport);
+        ImGui.SetCursorScreenPos(new(x, middle - Chassis.ButtonHeight * S / 2));
+        if (Chassis.Button(teleport, primary: claimingNow && !bid.Checked)) { selected = bid.Key; plugin.SendGo(plot); }
+        if (ImGui.IsItemHovered()) { controls = true; Chassis.Tip(plugin.DescribeGo(plot)); }
+        x -= 30 * S;
+        ImGui.SetCursorScreenPos(new(x, middle - 13 * S));
+        var unmark = Look.IconButton("##unmark", Icon(FontAwesomeIcon.Times), "Unmark this bid"); controls |= ImGui.IsItemHovered();
+        if (claimingNow)
         {
-            // The picked row wears the theme's accent: a wash with a fine accent edge.
-            var a = pos + new Vector2(0, 3 * S);
-            var b = pos + new Vector2(width, rowH - 3 * S);
-            d.AddRectFilled(a, b, Theme.U(Theme.Accent, hovered ? 0.34f : 0.28f), 10f * S);
-            d.AddRect(a, b, Theme.U(Theme.Accent, 0.7f), 10f * S, ImDrawFlags.None, 1.2f * S);
+            x -= 30 * S;
+            ImGui.SetCursorScreenPos(new(x, middle - 13 * S));
+            if (Look.IconButton("##checked", Icon(FontAwesomeIcon.Check), bid.Checked ? "Result checked (click to undo)"
+                    : "Mark the result as checked, which stops the reminder. Claiming your refund at the placard clears the bid by itself.", bid.Checked))
+            {
+                bid.Checked = !bid.Checked;
+                Config.Save();
+            }
+            controls |= ImGui.IsItemHovered();
         }
-        else if (hovered)
-            d.AddRectFilled(pos + new Vector2(0, 3 * S), pos + new Vector2(width, rowH - 3 * S), Theme.U(Theme.RowHover), 10f * S);
 
-        float Center(IFontHandle f, string t) => pos.Y + (rowH - Theme.Measure(f, t).Y) / 2f;
-        var district = HousingData.Get(plot.DistrictId)?.Name ?? plot.DistrictId.ToString();
-        var ward = (plot.WardNumber + 1).ToString();
-        var plotNo = (plot.PlotNumber + 1).ToString();
-        // Clip each cell to its column so long text never runs into the next one.
-        void Cell(int i, IFontHandle f, Vector4 color, string text)
+        var district = HousingData.Get(bid.DistrictId)?.Name.Replace("The ", "") ?? "?";
+        var details = new[]
         {
-            var left = pos.X + xs[i];
-            var right = i + 1 < xs.Length ? pos.X + xs[i + 1] - 8 * S : pos.X + width - goW;
-            d.PushClipRect(new Vector2(left, pos.Y), new Vector2(right, pos.Y + rowH), true);
-            Theme.TextAt(f, new Vector2(left, Center(f, text)), color, text);
-            d.PopClipRect();
-        }
-        // On the accent wash the teal numerals and muted text would go murky, so the whole row reads in the text color.
-        var numeral = isSelected ? Theme.Text : Theme.Numeral;
-        Cell(0, Theme.Body, Theme.Text, district);
-        Cell(1, Theme.Numerals, numeral, ward);
-        Cell(2, Theme.Numerals, numeral, plotNo);
-        Cell(3, Theme.Body, isSelected ? Vector4.Lerp(Theme.SizeColor(plot.Size), Theme.Text, 0.55f) : Theme.SizeColor(plot.Size), HousingData.SizeName(plot.Size));
-        Cell(4, Theme.Body, Theme.Text, plot.Price.ToString("N0"));
-        Cell(5, Theme.Body, isSelected ? Theme.Text : Theme.Muted, WhoText(plot));
-        Cell(6, Theme.Body, Theme.Text, plot.LottoEntries?.ToString() ?? (plot.IsLottery ? "?" : "-"));
+            bid.Size >= 0 ? HousingData.SizeName(bid.Size).ToLowerInvariant() : "",
+            bid.Entries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : "bids unknown",
+            bid.LotteryNumber is { } number ? $"number {number}" : "",
+            bid.WorldId != paissa.WorldId ? bid.WorldName : "",
+        };
+        var whose = bid.CharacterId == Plugin.PlayerState.ContentId ? "Your bid" : bid.CharacterName;
+        d.PushClipRect(min, new(x - 6 * S, max.Y), true);
+        Chassis.DrawIcon(d, new(min.X + 18 * S, middle), 13 * S, P.Accent, Icon(FontAwesomeIcon.Bookmark));
+        var after = Chassis.DrawText(d, Chassis.Strong, min.X + 32 * S, middle, P.Text, $"{district}, ward {bid.Ward + 1}, plot {bid.Plot + 1}");
+        Chassis.DrawText(d, Chassis.Small, after + 9 * S, middle, Look.Mix(P.Muted, P.Text, 0.25f), $"{whose}: {string.Join(", ", details.Where(t => t.Length > 0))}");
+        d.PopClipRect();
 
-        Theme.InkDashes(new Vector2(pos.X, pos.Y + rowH - 0.5f * S), width, Theme.Dash, listInkedAt, Math.Min(index, 20) * 0.035f);
-
-        ImGui.SetCursorScreenPos(pos);
-        if (ImGui.InvisibleButton($"row{plot.Key}", new Vector2(width - goW, rowH))) selected = plot.Key;
-        if (ImGui.IsItemHovered())
+        if (hovered && !controls)
         {
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            Theme.Tooltip(RowTooltip(plot));
+            Chassis.Tip((bid.Confirmed ? "Read from the game's lottery status (/timers)" : bid.Automatic ? "Detected from the lottery deposit at the placard" : "Marked by hand")
+                        + $" on {bid.BidAtUtc.ToLocalTime():g}");
         }
+        ImGui.SetCursorScreenPos(min); ImGui.Dummy(size);
+        if (unmark) plugin.Bids.Unmark(bid);
+    }
 
-        // Bookmark: mark or unmark this plot as the logged-in character's bid for this period.
-        var mine = plugin.Bids.IsMine(plot);
-        ImGui.SetCursorScreenPos(pos + new Vector2(width - goW + 4 * S, (rowH - 34 * S) / 2f));
-        if (Theme.IconButton(FontAwesomeIcon.Bookmark.ToIconString(), $"bid{plot.Key}",
-                mine ? "Your bid this period. Click to unmark." : "Mark as your bid this period", mine))
+    // ───────────────────────────── the list ─────────────────────────────
+
+    private void DrawList(PaissaClient paissa, Vector2 at, Vector2 size)
+    {
+        ImGui.PushID("list");
+        var end = at + size;
+        ImGui.SetCursorScreenPos(at);
+        var top = DrawFilters(at, end.X) + 7 * S + Chassis.PanelTabHeight * S;
+        top = MathF.Round(top);
+        var open = DrawDistrictTabs(at.X + 12 * S, top);
+
+        // In a wider window the columns get more room, not only the first one.
+        var more = Math.Clamp((size.X / S - 540) / 7, 0, 26);
+        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(4.5f * S, 0));
+        ImGui.SetCursorScreenPos(new(at.X, top));
+        if (Tables.Begin("##plots", new Vector2(size.X, end.Y - top), open, sort,
+                ("District", 0, false), ("Ward", 36 + more, true), ("Plot", 32 + more, true), ("Size", 52 + more, false),
+                ("Price", 74 + more, true), ("Who", 46 + more, false), ("Bids", 36 + more, true), ("", 70 + more, false)))
         {
-            if (mine && plugin.Bids.Mine is { } b) plugin.Bids.Unmark(b);
+            foreach (var plot in shown)
+            {
+                if (Tables.Row(RowHeight)) DrawRow(plot);
+                Tables.EndRow();
+            }
+            Tables.End();
+        }
+        ImGui.PopStyleVar();
+        if (shown.Count == 0)
+            Look.Centered(new(at.X, top + Tables.RowHeight * S), end, paissa.Snapshot.Count == 0 ? "No open plots loaded yet."
+                : claimingNow && Config.OnlyBiddableNow ? "Claiming period: no plots take bids until the next entry period."
+                : "No plots match these filters.");
+        ImGui.PopID();
+    }
+
+    private void DrawRow(OpenPlot plot)
+    {
+        var picked = selected == plot.Key;
+        var (clicked, hovered) = Tables.RowButton(picked);
+        if (clicked) selected = plot.Key;
+
+        // On the picked row's colour, grey and the size colours would be hard to read, so those move toward the text colour.
+        var size = Look.SizeColor(plot.Size);
+        Tables.Text(HousingData.Get(plot.DistrictId)?.Name.Replace("The ", "") ?? plot.DistrictId.ToString(), P.Text);
+        ImGui.TableNextColumn(); Tables.Text((plot.WardNumber + 1).ToString(), P.Text, true);
+        ImGui.TableNextColumn(); Tables.Text((plot.PlotNumber + 1).ToString(), P.Text, true);
+        ImGui.TableNextColumn(); Tables.Text(HousingData.SizeName(plot.Size), picked ? Look.Mix(size, P.Text, 0.55f) : size);
+        ImGui.TableNextColumn(); Tables.Text(plot.Price.ToString("N0"), P.Text, true);
+        ImGui.TableNextColumn(); Tables.Text(WhoText(plot), picked ? P.Text : P.Muted);
+        ImGui.TableNextColumn(); Tables.Text(plot.LottoEntries?.ToString() ?? (plot.IsLottery ? "?" : "-"), P.Text, true);
+
+        // The bookmark marks or unmarks this plot as the logged-in character's bid for this period.
+        ImGui.TableNextColumn();
+        var go = Chassis.ButtonWidth("Go"); var right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
+        var mine = plugin.Bids.IsMine(plot); var controls = false;
+        Tables.Center(22 * S); ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() with { X = right - go - 25 * S });
+        if (Look.IconButton("##bookmark", Icon(FontAwesomeIcon.Bookmark), mine ? "Your bid this period. Click to unmark." : "Mark as your bid this period", mine, 22, !picked))
+        {
+            if (mine && plugin.Bids.Mine is { } bid) plugin.Bids.Unmark(bid);
             else plugin.Bids.Mark(plot, automatic: false);
         }
-
-        var pill = new Vector2(68, 34) * S;
-        ImGui.SetCursorScreenPos(pos + new Vector2(width - pill.X - 6 * S, (rowH - pill.Y) / 2f));
-        if (Theme.Pill($"go{plot.Key}", "Go", pill))
-        {
-            selected = plot.Key;
-            plugin.SendGo(plot);
-        }
-        if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(plot));
-        if (ImGui.BeginPopupContextItem($"##goctx{plot.Key}"))
+        controls |= ImGui.IsItemHovered();
+        Tables.Center(22 * S); ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() with { X = right - go });
+        if (Chassis.Button("Go", primary: picked, height: 22)) { selected = plot.Key; plugin.SendGo(plot); }
+        if (ImGui.IsItemHovered()) { controls = true; Chassis.Tip(plugin.DescribeGo(plot)); }
+        if (ImGui.BeginPopupContextItem("##go"))
         {
             if (ImGui.Selectable("Copy the Lifestream command")) ImGui.SetClipboardText(plugin.LifestreamLine(plot));
             ImGui.EndPopup();
         }
-
-        ImGui.SetCursorScreenPos(pos + new Vector2(0, rowH));
-    }
-
-    /// <summary>
-    /// This period's bids across your characters, pinned above the filters so they stay in view whatever the list shows,
-    /// with the bid count (live while PaissaDB lists the plot, last known after) and Go to check the result at the placard.
-    /// </summary>
-    private void DrawYourBids(PaissaClient paissa)
-    {
-        var bids = plugin.Bids.Current;
-        if (bids.Count == 0) return;
-        var width = ImGui.GetContentRegionAvail().X;
-        Theme.Tracked(ImGui.GetCursorScreenPos(), claimingNow ? "Your bids · check results at the placard" : "Your bids", Theme.Muted, 1.6f);
-        ImGui.Dummy(new Vector2(1, 20 * S));
-
-        var d = ImGui.GetWindowDrawList();
-        foreach (var bid in bids)
-        {
-            var pos = ImGui.GetCursorScreenPos();
-            var rowH = 44f * S;
-            var plot = paissa.Snapshot.FirstOrDefault(p => p.Key == bid.Key && bid.WorldId == paissa.WorldId) ?? bid.AsPlot();
-            var isSelected = selected == bid.Key;
-            var hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(pos, pos + new Vector2(width - (claimingNow ? 206 : 160) * S, rowH));
-            var bg = hovered ? Theme.RowHover : Theme.FrameBg;
-            d.AddRectFilled(pos, pos + new Vector2(width, rowH), Theme.U(bg, 0.85f), 10 * S);
-            if (isSelected) d.AddRectFilled(pos, pos + new Vector2(width, rowH), Theme.U(Theme.Accent, 0.28f), 10 * S);
-            d.AddRect(pos, pos + new Vector2(width, rowH), Theme.U(Theme.Accent, 0.55f), 10 * S, ImDrawFlags.None, S);
-
-            var district = HousingData.Get(bid.DistrictId)?.Name.Replace("The ", "") ?? "?";
-            var title = $"{district} · ward {bid.Ward + 1} · plot {bid.Plot + 1}";
-            var size = bid.Size >= 0 ? HousingData.SizeName(bid.Size) : "";
-            var bidsText = bid.Entries is { } n ? $"{n} bid{(n == 1 ? "" : "s")}" : "bids unknown";
-            var number = bid.LotteryNumber is { } ln ? $"your number {ln}" : "";
-            var sub = string.Join(" · ", new[] { size, bidsText, number, bid.CharacterName, bid.WorldId != paissa.WorldId ? bid.WorldName : "" }.Where(x => x.Length > 0));
-            var titleH = Theme.Measure(Theme.Body, title).Y;
-            var subH = Theme.Measure(Theme.Label, sub).Y;
-            var ty = pos.Y + (rowH - titleH - subH - 2 * S) / 2f;
-            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
-                d.AddText(new Vector2(pos.X + 12 * S, pos.Y + (rowH - ImGui.GetTextLineHeight()) / 2f), Theme.U(Theme.Accent), FontAwesomeIcon.Bookmark.ToIconString());
-            Theme.TextAt(Theme.Body, new Vector2(pos.X + 36 * S, ty), Theme.Text, title);
-            Theme.TextAt(Theme.Label, new Vector2(pos.X + 36 * S, ty + titleH + 2 * S), isSelected ? Vector4.Lerp(Theme.Muted, Theme.Text, 0.6f) : Theme.Muted, sub);
-
-            ImGui.SetCursorScreenPos(pos);
-            if (ImGui.InvisibleButton($"bidrow{bid.CharacterId}{bid.Key}", new Vector2(width - (claimingNow ? 206 : 160) * S, rowH))) selected = bid.Key;
-            if (ImGui.IsItemHovered())
-            {
-                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                Theme.Tooltip((bid.Confirmed ? "Read from the game's lottery status (/timers)"
-                                  : bid.Automatic ? "Detected from the lottery deposit at the placard" : "Marked by hand")
-                                 + $" on {bid.BidAtUtc.ToLocalTime():g}");
-            }
-
-            ImGui.SetCursorScreenPos(pos + new Vector2(width - 150 * S, (rowH - 34 * S) / 2f));
-            if (Theme.IconButton(FontAwesomeIcon.Times.ToIconString(), $"unbid{bid.CharacterId}{bid.Key}", "Unmark this bid")) { plugin.Bids.Unmark(bid); break; }
-            if (claimingNow)
-            {
-                ImGui.SetCursorScreenPos(pos + new Vector2(width - 196 * S, (rowH - 34 * S) / 2f));
-                if (Theme.IconButton(FontAwesomeIcon.Check.ToIconString(), $"checked{bid.CharacterId}{bid.Key}",
-                        bid.Checked ? "Result checked (click to undo)" : "Mark the result as checked, which stops the reminder", bid.Checked))
-                {
-                    bid.Checked = !bid.Checked;
-                    plugin.Config.Save();
-                }
-            }
-            var pill = new Vector2(100, 32) * S;
-            ImGui.SetCursorScreenPos(pos + new Vector2(width - pill.X - 6 * S, (rowH - pill.Y) / 2f));
-            if (Theme.Pill($"gobid{bid.CharacterId}{bid.Key}", "Teleport", pill))
-            {
-                selected = bid.Key;
-                plugin.SendGo(plot);
-            }
-            if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(plot));
-            ImGui.SetCursorScreenPos(pos + new Vector2(0, rowH + 6 * S));
-        }
-        ImGui.Dummy(new Vector2(width, 8 * S));
+        if (!hovered || controls) return;
+        ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        Chassis.Tip(RowTooltip(plot));
     }
 
     private static string RowTooltip(OpenPlot p)
@@ -471,7 +381,7 @@ public sealed class MainWindow : Window, IDisposable
             : p.LottoPhase switch
             {
                 LottoPhase.Entry when p.PhaseExpired => "Entry period ended (not rescanned since)",
-                LottoPhase.Entry => $"Taking bids for {Theme.Left(p.LottoPhaseUntil ?? 0)}",
+                LottoPhase.Entry => $"Taking bids for {PeriodIndicator.Left(p.LottoPhaseUntil ?? 0)}",
                 LottoPhase.Results => "Results period: no new bids",
                 LottoPhase.Unavailable => "Closed until the next entry period",
                 _ => "Lottery phase unknown",
@@ -482,70 +392,63 @@ public sealed class MainWindow : Window, IDisposable
 
     // ───────────────────────────── filters ─────────────────────────────
 
-    private void DrawFilters()
+    /// <summary>Sizes, who can bid, and biddable now. They go on to a second line in a narrow window. Returns where they end.</summary>
+    private float DrawFilters(Vector2 at, float right)
     {
-        var changed = false;
-        var gap = 12f * S;
-        var first = true;
-
-        bool Tab(string text, bool on, string id)
+        var d = ImGui.GetWindowDrawList(); var changed = false; var x = at.X; var y = at.Y; var tall = Chassis.ButtonHeight * S;
+        void Place(float wide) { if (x > at.X && x + wide > right) { x = at.X; y += tall + 3 * S; } ImGui.SetCursorScreenPos(new(x, y)); x += wide + 2 * S; }
+        void Filter(string name, bool on, string tip, Action<bool> set)
         {
-            Theme.Flow(Theme.TabWidth(text), gap, first);
-            first = false;
-            return Theme.Tab(text, on, id);
+            Place(Chassis.FilterWidth(name, "", false));
+            if (Chassis.Filter(name, "", "", on)) { set(!on); changed = true; }
+            if (ImGui.IsItemHovered()) Chassis.Tip(tip);
         }
+        void Divider() { d.AddLine(new(x + 5 * S, y + 6 * S), new(x + 5 * S, y + tall - 6 * S), U(P.Line)); x += 11 * S; }
 
-        void Divider()
+        Filter("Small", Config.ShowSmall, "Small plots", v => Config.ShowSmall = v);
+        Filter("Medium", Config.ShowMedium, "Medium plots", v => Config.ShowMedium = v);
+        Filter("Large", Config.ShowLarge, "Large plots", v => Config.ShowLarge = v);
+        Divider();
+        Filter("Private", Config.ShowPrivate, "Plots individuals can bid on", v => Config.ShowPrivate = v);
+        Filter("FC", Config.ShowFc, "Plots free companies can bid on", v => Config.ShowFc = v);
+        Divider();
+        using (Chassis.In(Chassis.Small))
         {
-            Theme.Flow(1, gap, first);
-            var p = ImGui.GetCursorScreenPos();
-            var h = Theme.Measure(Theme.TabFont, "A").Y;
-            ImGui.GetWindowDrawList().AddLine(p + new Vector2(0, 3 * S), p + new Vector2(0, h), Theme.U(Theme.Rule), S);
-            ImGui.Dummy(new Vector2(1, h));
+            const string label = "Biddable now"; var now = Config.OnlyBiddableNow;
+            x += 4 * S; Place(22 * S + ImGui.CalcTextSize(label).X);
+            ImGui.SetCursorScreenPos(ImGui.GetCursorScreenPos() + new Vector2(0, 2 * S));
+            if (Chassis.Check(label, ref now)) { Config.OnlyBiddableNow = now; changed = true; }
         }
+        if (ImGui.IsItemHovered()) Chassis.Tip("Hide plots in the results period or closed until the next entry period");
+        if (changed) Config.Save();
+        return y + tall;
+    }
 
-        var allOn = Config.HiddenDistricts.Count == 0;
-        if (Tab("All", allOn, "tab-all")) { Config.HiddenDistricts.Clear(); changed = true; }
-        foreach (var d in HousingData.Districts)
+    /// <summary>All, or one district. They stand on the list, and the open one is joined to it.</summary>
+    private Backdrop.TabShape? DrawDistrictTabs(float x, float bottom)
+    {
+        Backdrop.TabShape? open = null; var all = Config.HiddenDistricts.Count == 0; var changed = false;
+        if (Chassis.PanelTab("##tab0", "All", x, bottom, all, true, ref open)) { Config.HiddenDistricts.Clear(); changed = true; }
+        x += Chassis.PanelTabWidth("All");
+        foreach (var district in HousingData.Districts)
         {
-            var on = !allOn && !Config.HiddenDistricts.Contains(d.TerritoryId);
-            if (Tab(d.Name.Replace("The ", ""), on, $"tab{d.TerritoryId}"))
+            var name = district.Name.Replace("The ", "");
+            if (Chassis.PanelTab($"##tab{district.TerritoryId}", name, x, bottom, !all && !Config.HiddenDistricts.Contains(district.TerritoryId), true, ref open))
             {
-                // From "all", picking a district shows just that one.
-                if (allOn) Config.HiddenDistricts = HousingData.Districts.Where(x => x.TerritoryId != d.TerritoryId).Select(x => x.TerritoryId).ToHashSet();
-                else if (on) Config.HiddenDistricts.Add(d.TerritoryId);
-                else Config.HiddenDistricts.Remove(d.TerritoryId);
-                if (Config.HiddenDistricts.Count >= HousingData.Districts.Length) Config.HiddenDistricts.Clear();
+                Config.ShowOnly(district.TerritoryId);
                 changed = true;
             }
+            x += Chassis.PanelTabWidth(name);
         }
-
-        Divider();
-        if (Tab("S", Config.ShowSmall, "sz-s")) { Config.ShowSmall = !Config.ShowSmall; changed = true; }
-        if (ImGui.IsItemHovered()) Theme.Tooltip("Small plots");
-        if (Tab("M", Config.ShowMedium, "sz-m")) { Config.ShowMedium = !Config.ShowMedium; changed = true; }
-        if (ImGui.IsItemHovered()) Theme.Tooltip("Medium plots");
-        if (Tab("L", Config.ShowLarge, "sz-l")) { Config.ShowLarge = !Config.ShowLarge; changed = true; }
-        if (ImGui.IsItemHovered()) Theme.Tooltip("Large plots");
-
-        Divider();
-        if (Tab("Private", Config.ShowPrivate, "who-p")) { Config.ShowPrivate = !Config.ShowPrivate; changed = true; }
-        if (ImGui.IsItemHovered()) Theme.Tooltip("Plots individuals can bid on");
-        if (Tab("FC", Config.ShowFc, "who-fc")) { Config.ShowFc = !Config.ShowFc; changed = true; }
-        if (ImGui.IsItemHovered()) Theme.Tooltip("Plots free companies can bid on");
-
-        Divider();
-        if (Tab("Biddable now", Config.OnlyBiddableNow, "bid-now")) { Config.OnlyBiddableNow = !Config.OnlyBiddableNow; changed = true; }
-        if (ImGui.IsItemHovered()) Theme.Tooltip("Hide plots in the results period or closed until the next entry period");
-
         if (changed) Config.Save();
+        return open;
     }
 
     private int FilterHash() => HashCode.Combine(
         string.Join(",", Config.HiddenDistricts.Order()),
         HashCode.Combine(Config.ShowSmall, Config.ShowMedium, Config.ShowLarge),
         HashCode.Combine(Config.ShowPrivate, Config.ShowFc, Config.OnlyBiddableNow),
-        sortColumn, sortAscending, claimingNow);
+        sort.Column, sort.Ascending, claimingNow);
 
     /// <summary>True while the world is in its results (claiming) period, when no plot takes bids.</summary>
     private bool claimingNow;
@@ -554,31 +457,27 @@ public sealed class MainWindow : Window, IDisposable
     {
         claimingNow = LotteryStatus.From(paissa.Snapshot) is { Phase: LottoPhase.Results };
         var hash = FilterHash();
-        var hasPlots = paissa.Snapshot.Count > 0;
-        // Re-ink the rules when the view changes or the first list arrives, not on every live update.
-        if (hash != seenFilterHash || (hasPlots && !hadPlots)) listInkedAt = Theme.Now;
-        hadPlots = hasPlots;
         if (paissa.Version == seenVersion && hash == seenFilterHash) return;
         seenVersion = paissa.Version;
         plugin.Bids.Refresh(paissa.Snapshot, paissa.WorldId);
         seenFilterHash = hash;
 
         var q = paissa.Snapshot.Where(Passes);
-        IOrderedEnumerable<OpenPlot> ordered = sortColumn switch
+        IOrderedEnumerable<OpenPlot> ordered = sort.Column switch
         {
-            Column.District => Order(q, x => x.DistrictId),
-            Column.Ward => Order(q, x => x.WardNumber),
-            Column.Plot => Order(q, x => x.PlotNumber),
-            Column.Size => Order(q, x => x.Size),
-            Column.Price => Order(q, x => x.Price),
-            Column.Who => Order(q, x => (int)x.PurchaseSystem),
+            ByDistrict => Order(q, x => x.DistrictId),
+            ByWard => Order(q, x => x.WardNumber),
+            ByPlot => Order(q, x => x.PlotNumber),
+            BySize => Order(q, x => x.Size),
+            ByPrice => Order(q, x => x.Price),
+            ByWho => Order(q, x => (int)x.PurchaseSystem),
             _ => Order(q, x => x.LottoEntries ?? int.MaxValue),
         };
         shown = ordered.ThenBy(x => x.DistrictId).ThenBy(x => x.WardNumber).ThenBy(x => x.PlotNumber).ToList();
     }
 
     private IOrderedEnumerable<OpenPlot> Order<T>(IEnumerable<OpenPlot> q, Func<OpenPlot, T> key) =>
-        sortAscending ? q.OrderBy(key) : q.OrderByDescending(key);
+        sort.Ascending ? q.OrderBy(key) : q.OrderByDescending(key);
 
     private bool Passes(OpenPlot p)
     {
@@ -593,29 +492,26 @@ public sealed class MainWindow : Window, IDisposable
 
     // ───────────────────────────── map ─────────────────────────────
 
-    private void DrawMap(PaissaClient paissa)
+    private void DrawMap(PaissaClient paissa, Vector2 min, Vector2 size)
     {
+        var d = ImGui.GetWindowDrawList(); var max = min + size;
         var plot = selected is { } key
             ? paissa.Snapshot.FirstOrDefault(p => p.Key == key) ?? plugin.Bids.Current.FirstOrDefault(b => b.Key == key)?.AsPlot()
             : null;
-        if (plot == null)
+        var pins = plot == null ? [] : HousingData.GetPins(plot.DistrictId);
+        if (plot == null || pins.Length < 60)
         {
-            CenteredMessage(selected == null ? "Pick a plot to see its ward." : "That plot is no longer open.");
+            Backdrop.Glass(d, min, max);
+            Look.Centered(min, max, plot != null ? "No map data for this district." : selected == null ? "Pick a plot to see its ward." : "That plot is no longer open.");
             return;
         }
-
-        // The map fills the whole card, edge to edge. The plot's details are already in the list beside it.
-        var d = ImGui.GetWindowDrawList();
-        var cardMin = ImGui.GetWindowPos() + new Vector2(1, 1);
-        var cardMax = ImGui.GetWindowPos() + ImGui.GetWindowSize() - new Vector2(1, 1);
-        var rounding = 13f * S;
-        var pins = HousingData.GetPins(plot.DistrictId);
-
-        d.PushClipRect(cardMin, cardMax, false);
-        d.AddRectFilled(cardMin, cardMax, Theme.U(Theme.MapBg), rounding);
-        if (pins.Length >= 60) DrawWard(paissa, plot, pins, cardMin, cardMax - cardMin, rounding);
-        else Theme.TextAt(Theme.Body, cardMin + new Vector2(16, 16) * S, Theme.Warn, "No map data for this district.");
-        d.PopClipRect();
+        // The map fills the whole panel, edge to edge. The plot's details are already in the list beside it.
+        var rounding = 7 * S;
+        ImGui.PushClipRect(min, max, true);
+        d.AddRectFilled(min, max, U(Look.Mix(P.Base, P.Line, 0.6f)), rounding);
+        DrawWard(paissa, plot, pins, min, size, rounding);
+        ImGui.PopClipRect();
+        if (!P.Flat) d.AddRect(min, max, U(P.Text, 0.15f), rounding);
     }
 
     /// <summary>
@@ -689,9 +585,9 @@ public sealed class MainWindow : Window, IDisposable
         if (!string.IsNullOrEmpty(mapPath))
         {
             var texture = Plugin.Textures.GetFromGame(mapPath).GetWrapOrEmpty();
-            d.AddImageRounded(texture.Handle, mapPos, mapPos + size, min / 2048f, max / 2048f, Theme.U(new Vector4(1, 1, 1, 1)), rounding);
+            d.AddImageRounded(texture.Handle, mapPos, mapPos + size, min / 2048f, max / 2048f, U(new Vector4(1, 1, 1, 1)), rounding);
             // Warm the map toward the palette so it sits in the theme rather than looking like a screenshot.
-            d.AddRectFilled(mapPos, mapPos + size, Theme.U(Theme.MapTint), rounding);
+            d.AddRectFilled(mapPos, mapPos + size, U(P.Base with { W = 0.28f }), rounding);
         }
 
         var openHere = paissa.Snapshot
@@ -709,14 +605,14 @@ public sealed class MainWindow : Window, IDisposable
         foreach (var board in boards)
         {
             var p = ToScreen(board);
-            d.AddCircleFilled(p, boardR, Theme.U(Theme.Base, 0.75f), 24);
+            d.AddCircleFilled(p, boardR, U(P.Base, 0.75f), 24);
             d.AddImage(boardIcon.Handle, p - boardHalf, p + boardHalf);
             if (overMap && Vector2.Distance(mouse, p) <= boardR) boardHovered = true;
         }
 
         OpenPlot? hovered = null;
         var hoveredNumber = -1;
-        using (Theme.Label.Push())
+        using (Chassis.In(Chassis.SmallStrong))
         {
             for (var i = 0; i < 30; i++)
             {
@@ -725,23 +621,23 @@ public sealed class MainWindow : Window, IDisposable
                 if (openHere.TryGetValue(number, out var open))
                 {
                     var isPicked = number == plot.PlotNumber;
-                    var color = isPicked ? Theme.Accent : Theme.SizeColor(open.Size);
+                    var color = isPicked ? P.Accent : Look.SizeColor(open.Size);
                     if (!isPicked && !Passes(open)) color = color with { W = 0.45f };
                     if (isPicked)
                     {
                         // The picked plot wears the theme's accent, with a soft halo so it's found at a glance.
-                        d.AddCircleFilled(p, radius + 9 * S, Theme.U(Theme.Accent, 0.22f), 32);
-                        d.AddCircle(p, radius + 5 * S, Theme.U(Theme.Accent), 32, 2.5f * S);
+                        d.AddCircleFilled(p, radius + 9 * S, U(P.Accent, 0.22f), 32);
+                        d.AddCircle(p, radius + 5 * S, U(P.Accent), 32, 2.5f * S);
                     }
-                    d.AddCircleFilled(p, radius, Theme.U(color), 24);
-                    d.AddCircle(p, radius, Theme.U(Theme.Ink), 24, 2f * S);
+                    d.AddCircleFilled(p, radius, U(color), 24);
+                    d.AddCircle(p, radius, U(P.AccentInk), 24, 2f * S);
                     var label = (number + 1).ToString();
                     var ls = ImGui.CalcTextSize(label);
-                    d.AddText(p - ls / 2f, Theme.U(Theme.Ink), label);
+                    d.AddText(new Vector2(MathF.Round(p.X - ls.X / 2f), MathF.Round(p.Y - ls.Y / 2f)), U(P.AccentInk), label);
                 }
                 else
                 {
-                    d.AddCircleFilled(p, radius * 0.45f, Theme.U(Theme.PinHole), 12);
+                    d.AddCircleFilled(p, radius * 0.45f, U(P.Base, 0.7f), 12);
                 }
                 if (overMap && Vector2.Distance(mouse, p) <= radius + 2f)
                 {
@@ -756,14 +652,14 @@ public sealed class MainWindow : Window, IDisposable
         var resetHovered = false;
         if (moved)
         {
-            var label = mapZoom > 1.001f ? $"{mapZoom:0.#}×  ·  Reset" : "Reset";
-            var ts = Theme.Measure(Theme.Label, label);
-            var pad = new Vector2(10, 5) * S;
-            var bMax = new Vector2(mapPos.X + size.X - 12 * S, mapPos.Y + 12 * S + ts.Y + pad.Y * 2);
-            var bMin = new Vector2(bMax.X - ts.X - pad.X * 2, mapPos.Y + 12 * S);
+            var label = mapZoom > 1.001f ? $"{mapZoom:0.0}×  Reset" : "Reset";
+            var wide = Chassis.Measure(Chassis.Small, label).X + 18 * S;
+            var bMin = new Vector2(mapPos.X + size.X - 9 * S - wide, mapPos.Y + 9 * S);
+            var bMax = bMin + new Vector2(wide, 22 * S);
             resetHovered = overMap && mouse.X >= bMin.X && mouse.Y >= bMin.Y && mouse.X <= bMax.X && mouse.Y <= bMax.Y;
-            d.AddRectFilled(bMin, bMax, Theme.U(Theme.Base, resetHovered ? 0.95f : 0.8f), (bMax.Y - bMin.Y) / 2f);
-            Theme.TextAt(Theme.Label, bMin + pad, resetHovered ? Theme.Text : Theme.Muted, label);
+            d.AddRectFilled(bMin, bMax, U(resetHovered ? P.Chosen : P.Field), Chassis.Corner * S);
+            if (!P.Flat) d.AddRect(bMin, bMax, U(P.Line), Chassis.Corner * S);
+            Chassis.DrawText(d, Chassis.Small, bMin.X + 9 * S, (bMin.Y + bMax.Y) / 2, P.Text, label);
             if (resetHovered)
             {
                 ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
@@ -780,19 +676,19 @@ public sealed class MainWindow : Window, IDisposable
 
         if (hoveredNumber < 0)
         {
-            if (boardHovered) Theme.Tooltip("Market board");
+            if (boardHovered) Chassis.Tip("Market board");
             return;
         }
         if (hovered != null)
         {
-            Theme.Tooltip($"Plot {hovered.PlotNumber + 1} · {HousingData.SizeName(hovered.Size)}\n{hovered.Price:N0} gil · {WhoText(hovered)}\n" +
+            Chassis.Tip($"Plot {hovered.PlotNumber + 1}, {HousingData.SizeName(hovered.Size).ToLowerInvariant()}\n{hovered.Price:N0} gil, {WhoText(hovered)}\n" +
                              $"Bids: {hovered.LottoEntries?.ToString() ?? "?"}\nClick to select");
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
             if (ImGui.IsMouseClicked(ImGuiMouseButton.Left)) selected = hovered.Key;
         }
         else
         {
-            Theme.Tooltip($"Plot {hoveredNumber + 1} (owned)");
+            Chassis.Tip($"Plot {hoveredNumber + 1} (owned)");
         }
     }
 
@@ -805,8 +701,6 @@ public sealed class MainWindow : Window, IDisposable
         (false, true) => "FC",
         _ => "?",
     };
-
-    private static DateTime Local(double unix) => DateTimeOffset.FromUnixTimeMilliseconds((long)(unix * 1000)).LocalDateTime;
 
     private static string Ago(double unix)
     {

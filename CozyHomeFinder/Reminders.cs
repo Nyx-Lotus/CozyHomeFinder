@@ -2,11 +2,12 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Interface;
+using Dalamud.Interface.Utility;
 
 namespace CozyHomeFinder;
 
 /// <summary>
-/// A sticky alert card in the style of CozyMarket's Item watch deal alerts, silent (no sound, no chat line). After login:
+/// A sticky alert card, silent (no sound, no chat line). After login:
 /// while entries are open and this character has no bid marked, and during results until its bid is marked as checked.
 /// It goes away by itself once that's done, with Dismiss until the next login, or with Skip this period until the next entry
 /// period. Hidden in duties and cutscenes.
@@ -78,123 +79,72 @@ public sealed class Reminders : IDisposable
         Alert? alert = null;
         if (status.Phase == LottoPhase.Entry && bid == null && !plugin.Config.SkipsPeriod(Plugin.PlayerState.ContentId, end))
             alert = new Alert($"bid:{end}", $"Housing lottery is open on {LotteryClock.HomeWorldName}",
-                $"{who} hasn't bid yet · entries close {When(status.UntilUnix)}", false, null, end);
+                $"{who} hasn't bid yet, entries close {When(status.UntilUnix)}", false, null, end);
         else if (status.Phase == LottoPhase.Results && bid is { Checked: false } b)
         {
             var district = HousingData.Get(b.DistrictId)?.Name.Replace("The ", "") ?? "?";
             alert = new Alert($"claim:{end}", "Lottery results are in",
                 $"{who}'s bid: {district} ward {b.Ward + 1} plot {b.Plot + 1}" + (b.LotteryNumber is { } n ? $" (number {n})" : "") +
-                $" · check by {When(status.UntilUnix)}", true, b, end);
+                $", check by {When(status.UntilUnix)}", true, b, end);
         }
         return alert == null || dismissed.Contains(alert.Key) ? null : alert;
     }
 
     private void DrawAlert(Alert alert)
     {
-        var S = Theme.S;
+        using var look = Look.Use(plugin.Config);
+        var s = ImGuiHelpers.GlobalScale; var p = Chassis.P; var pad = new Vector2(16, 13) * s; var gap = 8 * s;
         var viewport = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, viewport.WorkSize.Y * 0.10f), ImGuiCond.Appearing, new Vector2(0.5f, 0));
-        Theme.PushStyle(false);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(18, 14) * S);
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.WindowBg, Look.Mix(p.Surface, p.Accent, 0.08f));
+        ImGui.PushStyleColor(ImGuiCol.Border, p.Flat ? p.Line : Look.Mix(p.Line, p.Accent, 0.6f));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, pad);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize |
                                        ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoSavedSettings;
         if (ImGui.Begin("##CozyHomeFinderAlert", flags))
         {
-            var min = ImGui.GetWindowPos();
-            var max = min + ImGui.GetWindowSize();
-            Frame(min, max);
-
-            var start = ImGui.GetCursorScreenPos();
-            var icon = (alert.Results ? FontAwesomeIcon.Trophy : FontAwesomeIcon.Home).ToIconString();
-            Vector2 iconSize;
-            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push()) iconSize = ImGui.CalcTextSize(icon);
-            var titleSize = Theme.Measure(Theme.Heading, alert.Title);
-            var detailSize = Theme.Measure(Theme.Label, alert.Detail);
-            var pill = new Vector2(130, 34) * S;
-            var second = new Vector2(alert.Results ? 110 : 150, 34) * S;
-            var dismiss = new Vector2(110, 34) * S;
-            var gap = 10 * S;
-
             // Each line is centered on the widest one: icon and title, the detail, then the buttons.
-            var titleRow = iconSize.X + gap + titleSize.X;
-            var buttonRow = pill.X + gap + second.X + gap + dismiss.X;
-            var width = Math.Max(Math.Max(titleRow, detailSize.X), buttonRow);
-            var titleX = start.X + (width - titleRow) / 2f;
-            var d = ImGui.GetWindowDrawList();
-            using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
-                d.AddText(new Vector2(titleX, start.Y + (titleSize.Y - iconSize.Y) / 2f), Theme.U(Theme.Accent), icon);
-            Theme.TextAt(Theme.Heading, new Vector2(titleX + iconSize.X + gap, start.Y), Theme.Text, alert.Title);
-            Theme.TextAt(Theme.Label, new Vector2(start.X + (width - detailSize.X) / 2f, start.Y + titleSize.Y + 3 * S), Theme.Muted, alert.Detail);
-            ImGui.Dummy(new Vector2(width, titleSize.Y + detailSize.Y + 14 * S));
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (width - buttonRow) / 2f);
+            const string teleport = "Teleport", check = "Checked", plots = "See plots", skip = "Skip this period", dismiss = "Dismiss";
+            var (first, second) = alert.Results ? (teleport, check) : (plots, skip);
+            var titleRow = 27 * s + Chassis.Measure(Chassis.Title, alert.Title).X;
+            var detail = Chassis.Measure(Chassis.Small, alert.Detail).X;
+            var buttons = Chassis.ButtonWidth(first) + Chassis.ButtonWidth(second) + Chassis.ButtonWidth(dismiss) + gap * 2;
+            var width = Math.Max(Math.Max(titleRow, detail) + 24 * s, Math.Max(buttons, 400 * s));
+
+            var d = ImGui.GetWindowDrawList(); var at = ImGui.GetCursorScreenPos(); var x = at.X + (width - titleRow) / 2;
+            Chassis.DrawIcon(d, new(x + 9 * s, at.Y + 11 * s), 17 * s, p.Accent, (alert.Results ? FontAwesomeIcon.Trophy : FontAwesomeIcon.Home).ToIconString());
+            Chassis.DrawText(d, Chassis.Title, x + 27 * s, at.Y + 11 * s, p.Text, alert.Title);
+            Chassis.DrawText(d, Chassis.Small, at.X + (width - detail) / 2, at.Y + 33 * s, Look.Mix(p.Muted, p.Text, 0.25f), alert.Detail);
+            ImGui.Dummy(new Vector2(width, 45 * s));
+            ImGui.SetCursorScreenPos(new(at.X + (width - buttons) / 2, at.Y + 53 * s));
 
             if (alert.Results && alert.Bid is { } bid)
             {
-                if (Theme.Pill("##alertgo", "Teleport", pill)) plugin.SendGo(bid.AsPlot());
-                if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(bid.AsPlot()));
+                if (Chassis.Button(first, primary: true)) plugin.SendGo(bid.AsPlot());
+                if (ImGui.IsItemHovered()) Chassis.Tip(plugin.DescribeGo(bid.AsPlot()));
                 ImGui.SameLine(0, gap);
-                if (Ghost("##alertchecked", "Checked", second)) { plugin.Bids.MarkChecked(bid); current = null; }
-                if (ImGui.IsItemHovered()) Theme.Tooltip("You've seen the result: stops this alert for this lottery");
+                if (Chassis.Button(second)) { plugin.Bids.MarkChecked(bid); current = null; }
+                if (ImGui.IsItemHovered()) Chassis.Tip("You've seen the result: stops this alert for this lottery");
             }
             else
             {
-                if (Theme.Pill("##alertopen", "See plots", pill)) plugin.OpenMain();
+                if (Chassis.Button(first, primary: true)) plugin.OpenMain();
                 ImGui.SameLine(0, gap);
-                if (Ghost("##alertskip", "Skip this period", second))
+                if (Chassis.Button(second))
                 {
                     plugin.Config.SkippedPeriods[Plugin.PlayerState.ContentId] = alert.EntryEnd;
                     plugin.Config.Save();
                     current = null;
                 }
-                if (ImGui.IsItemHovered()) Theme.Tooltip("Nothing you like? No more reminders to bid on this character until the next entry period.");
+                if (ImGui.IsItemHovered()) Chassis.Tip("Nothing you like? No more reminders to bid on this character until the next entry period.");
             }
             ImGui.SameLine(0, gap);
-            if (Ghost("##alertdismiss", "Dismiss", dismiss)) { dismissed.Add(alert.Key); current = null; }
-            if (ImGui.IsItemHovered()) Theme.Tooltip("Hide it until your next login");
+            if (Chassis.Button(dismiss)) { dismissed.Add(alert.Key); current = null; }
+            if (ImGui.IsItemHovered()) Chassis.Tip("Hide it until your next login");
         }
         ImGui.End();
-        ImGui.PopStyleColor();
-        ImGui.PopStyleVar(2);
-        Theme.PopStyle();
-    }
-
-    /// <summary>CozyMarket's alert frame: a dark card with an accent wash at the top, a breathing accent edge and a travelling light.</summary>
-    private static void Frame(Vector2 min, Vector2 max)
-    {
-        var S = Theme.S;
-        var d = ImGui.GetWindowDrawList();
-        var r = 12 * S;
-        d.PushClipRect(min, max, false);
-        d.AddRectFilled(min, max, Theme.U(Theme.Base, 0.96f), r);
-        var wash = Theme.Current.GlowB;
-        d.AddRectFilledMultiColor(min, new Vector2(max.X, min.Y + (max.Y - min.Y) * 0.6f),
-            Theme.U(Theme.Accent, 0.16f), Theme.U(wash, 0.10f), Theme.U(wash, 0f), Theme.U(Theme.Accent, 0f));
-        var pulse = Effects.ReduceMotion || !Effects.Enabled ? 1f : 0.55f + 0.45f * MathF.Sin(Effects.Time * 3.2f);
-        d.AddRect(min + new Vector2(1.5f * S), max - new Vector2(1.5f * S), Theme.U(Theme.Accent, 0.25f * pulse), r, ImDrawFlags.None, 3 * S);
-        d.AddRect(min, max, Theme.U(Theme.Accent, 0.65f + 0.35f * pulse), r, ImDrawFlags.None, 1.5f * S);
-        if (Effects.Enabled) Effects.LightLine(new Vector2(min.X + r, max.Y - 2), new Vector2(max.X - r, max.Y - 2), 0.35f);
-        d.PopClipRect();
-    }
-
-    /// <summary>A quiet outlined pill, for the secondary buttons.</summary>
-    private static bool Ghost(string id, string text, Vector2 size)
-    {
-        var pos = ImGui.GetCursorScreenPos();
-        var clicked = ImGui.InvisibleButton(id, size);
-        var hovered = ImGui.IsItemHovered();
-        var held = ImGui.IsItemActive();
-        var d = ImGui.GetWindowDrawList();
-        var r = size.Y / 2f;
-        d.AddRectFilled(pos, pos + size, Theme.U(held ? Theme.FrameActive : hovered ? Theme.FrameHover : Theme.FrameBg, 0.95f), r);
-        d.AddRect(pos, pos + size, Theme.U(hovered ? Theme.Accent : Theme.Line, hovered ? 0.8f : 1f), r, ImDrawFlags.None, Theme.S);
-        using (Theme.Button.Push())
-        {
-            var ts = ImGui.CalcTextSize(text);
-            d.AddText(pos + (size - ts) / 2f, Theme.U(hovered ? Theme.Text : Theme.Muted), text);
-        }
-        return clicked;
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(2);
     }
 
     private static string When(long unix)

@@ -7,7 +7,21 @@ public enum PhaseStyle { Seal, CycleBar, Calendar }
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 4;
+    public const int Newest = 5;
+    public int Version { get; set; } = Newest;
+
+    /// <summary>Settings saved by an older version. Returns true when something changed.</summary>
+    public bool Update()
+    {
+        if (Version >= Newest) return false;
+        // The window got CozyMarket's and CozyCrafter's look. Charcoal took Espresso's place, the map starts narrower because the
+        // window does, and the district tabs show one district or all of them, so a choice of several goes back to all.
+        if (ThemeName == "Espresso") ThemeName = "Charcoal";
+        if (MapWidth == 380) MapWidth = DefaultMapWidth;
+        if (HousingData.Districts.Count(d => !HiddenDistricts.Contains(d.TerritoryId)) != 1) HiddenDistricts.Clear();
+        Version = Newest;
+        return true;
+    }
 
     /// <summary>
     /// Group travel: Go also posts the plot in <see cref="GroupChannel"/>, and plots others post there send you too.
@@ -20,6 +34,7 @@ public sealed class Configuration : IPluginConfiguration
 
     // Filters, remembered between sessions.
     public HashSet<int> HiddenDistricts { get; set; } = new();
+    public void ShowOnly(int district) => HiddenDistricts = HousingData.Districts.Select(d => d.TerritoryId).Where(id => id != district).ToHashSet();
     public bool ShowSmall { get; set; } = true;
     public bool ShowMedium { get; set; } = true;
     public bool ShowLarge { get; set; } = true;
@@ -29,28 +44,26 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool ShowMap { get; set; } = true;
 
-    /// <summary>How the header shows the lottery period: the seal, the cycle bar, or the calendar dots.</summary>
+    /// <summary>How the Plots page shows the lottery period: the seal, the cycle bar, or the calendar dots.</summary>
     public PhaseStyle PhaseStyle { get; set; } = PhaseStyle.Seal;
 
-    /// <summary>Width of the map card, in unscaled pixels. Dragging the handle between the cards changes it.</summary>
-    public float MapWidth { get; set; } = 380f;
+    private const float DefaultMapWidth = 304;
+    /// <summary>Width of the map, in unscaled pixels. Dragging the handle between it and the list changes it.</summary>
+    public float MapWidth { get; set; } = DefaultMapWidth;
 
     public bool MapOnLeft { get; set; } = true;
 
     /// <summary>Lottery bids per character, kept through each results period (see <see cref="CozyHomeFinder.Bids"/>).</summary>
     public List<BidRecord> Bids { get; set; } = new();
 
-    /// <summary>Colour theme, by name: one of CozyMarket's six (Espresso, Nyx, Aurum, Plum, Aether, Miku).</summary>
-    public string ThemeName { get; set; } = "Espresso";
+    /// <summary>Colour theme, by name: one of CozyMarket's six (Nyx, Aurum, Plum, Aether, Charcoal, Miku).</summary>
+    public string ThemeName { get; set; } = "Nyx";
 
-    /// <summary>The theme's effects version (CozyMarket's glows, glass cards and button finish) or its plain one.</summary>
+    /// <summary>The theme's glows, see-through tables and outlines. Off is "Plain" in Settings.</summary>
     public bool ThemeEffects { get; set; } = true;
 
-    /// <summary>Stops every animation: backdrop drift, steam, motes, travelling lights and the pulse.</summary>
+    /// <summary>Stops every animation: the drifting glows and specks, the pulse, and controls easing.</summary>
     public bool ReduceMotion { get; set; }
-
-    /// <summary>Draw every theme's backdrop glows as one smooth gradient (Espresso always does).</summary>
-    public bool SmoothGlows { get; set; }
 
     /// <summary>The former shared switch remains the default for characters without a saved choice.</summary>
     public bool LotteryReminders { get; set; } = true;
