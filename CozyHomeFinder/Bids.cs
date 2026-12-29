@@ -35,6 +35,12 @@ public sealed class BidRecord
     /// <summary>You've been to the placard for the result, so the results reminder stops.</summary>
     public bool Checked { get; set; }
 
+    /// <summary>
+    /// The deposit came back, so this bid is over. It's hidden but kept until it expires: a housing window that still shows
+    /// the old entry would otherwise mark it again.
+    /// </summary>
+    public bool Settled { get; set; }
+
     /// <summary>Your lottery number, when the game's status window showed it.</summary>
     public int? LotteryNumber { get; set; }
 
@@ -68,17 +74,19 @@ public sealed class Bids : IDisposable
             Plugin.AddonLifecycle.RegisterListener(AddonEvent.PostDraw, name, ReadWindow);
         }
         Plugin.Framework.Update += CheckDeposit;
+        Plugin.Framework.Update += CheckRefund;
         Config.Bids.RemoveAll(b => b.Expired);
     }
 
     public void Dispose()
     {
         Plugin.Framework.Update -= CheckDeposit;
+        Plugin.Framework.Update -= CheckRefund;
         Plugin.AddonLifecycle.UnregisterListener(ReadWindow);
     }
 
-    /// <summary>This period's bids across all your characters, newest first.</summary>
-    public IReadOnlyList<BidRecord> Current => Config.Bids.Where(b => !b.Expired).OrderByDescending(b => b.BidAtUtc).ToList();
+    /// <summary>This period's bids across all your characters, newest first, without the ones already refunded.</summary>
+    public IReadOnlyList<BidRecord> Current => Config.Bids.Where(b => !b.Expired && !b.Settled).OrderByDescending(b => b.BidAtUtc).ToList();
 
     public BidRecord? Find(PlotKey key, int worldId) => Config.Bids.FirstOrDefault(b => !b.Expired && b.Key == key && b.WorldId == worldId);
 
@@ -95,7 +103,7 @@ public sealed class Bids : IDisposable
         Config.Save();
     }
 
-    public bool IsMine(OpenPlot plot) => Mine is { } b && b.Key == plot.Key && b.WorldId == plot.WorldId;
+    public bool IsMine(OpenPlot plot) => Mine is { Settled: false } b && b.Key == plot.Key && b.WorldId == plot.WorldId;
 
     /// <summary>Marks (or replaces) the logged-in character's bid for this period.</summary>
     public void Mark(OpenPlot plot, bool automatic, bool confirmed = false, int? lotteryNumber = null)
@@ -189,6 +197,51 @@ public sealed class Bids : IDisposable
         Plugin.Log.Information("[Bids] Watching for a lottery deposit.");
     }
 
+    // The placard's two refund prompts: "Accept a full refund of your deposit of 3,000,000 gil?" after a loss, and "Accept the
+    // remaining refund of 1,500,000 gil?" when a win wasn't claimed in time.
+    private static readonly Regex RefundRx = new(@"Accept (?:a full|the remaining) refund of (?:your deposit of )?([\d,]+)\s+gil", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private sealed record Refund(ulong Character, long Gil, long Amount);
+    private Refund? refund;
+    private long refundDeadline;
+
+    /// <summary>The amount a refund prompt offers, or null when the text isn't one.</summary>
+    internal static long? ReadRefund(string text) =>
+        long.TryParse(RefundRx.Match(text).Groups[1].Value.Replace(",", ""), out var amount) && amount > 0 ? amount : null;
+
+    private unsafe void WatchRefund(string text)
+    {
+        if (ReadRefund(text) is not { } amount) return;
+        // The prompt is read again while it's open, so this runs out 10 seconds after it closes.
+        refundDeadline = Environment.TickCount64 + 10000;
+        var id = Plugin.PlayerState.ContentId;
+        if (refund is { } active && active.Character == id && active.Amount == amount) return;
+        var inventory = InventoryManager.Instance();
+        if (id == 0 || inventory == null) return;
+        refund = new Refund(id, inventory->GetGil(), amount);
+        Plugin.Log.Information("[Bids] Watching for a lottery refund.");
+    }
+
+    // The prompt alone doesn't mean the refund was taken: wait for the gil to arrive.
+    private unsafe void CheckRefund(Dalamud.Plugin.Services.IFramework framework)
+    {
+        if (refund is not { } r) return;
+        if (Environment.TickCount64 > refundDeadline || r.Character != Plugin.PlayerState.ContentId)
+        {
+            refund = null;
+            return;
+        }
+        var inventory = InventoryManager.Instance();
+        if (inventory == null || inventory->GetGil() - r.Gil != r.Amount) return;
+        refund = null;
+
+        // The game allows one unclaimed entry per character, so the refund settles every bid whose entry period is over.
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var over = Config.Bids.Where(b => b.CharacterId == r.Character && !b.Settled && b.EntryEndsUnix <= now).ToList();
+        foreach (var bid in over) bid.Settled = bid.Checked = true;
+        if (over.Count > 0) Config.Save();
+        Plugin.Log.Information($"[Bids] Refund claimed, {over.Count} bid(s) cleared.");
+    }
+
     private static readonly Regex DistrictRx = new(@"(Mist|Lavender Beds|Goblet|Shirogane|Empyreum)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex WardRx = new(@"(?:Ward\s*(\d{1,2})(?!\d))|(?:(\d{1,2})(?:st|nd|rd|th)?\s*Ward)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex PlotRx = new(@"(?:Plot\s*(\d{1,2})(?!\d))|(?:(\d{1,2})(?:st|nd|rd|th)?\s*Plot)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -212,6 +265,7 @@ public sealed class Bids : IDisposable
             if (name is "SelectYesno" or "SelectYesNoTextScroll" or "CheckBoxDialogue")
             {
                 WatchDeposit(all);
+                WatchRefund(all);
                 return;
             }
             var timer = name.StartsWith("ContentsInfo", StringComparison.Ordinal) || name.Contains("HousingLottery", StringComparison.Ordinal);
