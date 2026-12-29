@@ -8,7 +8,8 @@ namespace CozyHomeFinder;
 /// <summary>
 /// A sticky alert card in the style of CozyMarket's Item watch deal alerts, silent (no sound, no chat line). After login:
 /// while entries are open and this character has no bid marked, and during results until its bid is marked as checked.
-/// It goes away by itself once that's done, or with Dismiss until the next login. Hidden in duties and cutscenes.
+/// It goes away by itself once that's done, with Dismiss until the next login, or with Skip this period until the next entry
+/// period. Hidden in duties and cutscenes.
 /// </summary>
 public sealed class Reminders : IDisposable
 {
@@ -21,7 +22,7 @@ public sealed class Reminders : IDisposable
     private Alert? current;
     private DateTime nextEvaluate;
 
-    private sealed record Alert(string Key, string Title, string Detail, bool Results, BidRecord? Bid);
+    private sealed record Alert(string Key, string Title, string Detail, bool Results, BidRecord? Bid, long EntryEnd);
 
     public Reminders(Plugin plugin)
     {
@@ -75,15 +76,15 @@ public sealed class Reminders : IDisposable
         var who = Plugin.PlayerState.CharacterName;
 
         Alert? alert = null;
-        if (status.Phase == LottoPhase.Entry && bid == null)
+        if (status.Phase == LottoPhase.Entry && bid == null && !plugin.Config.SkipsPeriod(Plugin.PlayerState.ContentId, end))
             alert = new Alert($"bid:{end}", $"Housing lottery is open on {LotteryClock.HomeWorldName}",
-                $"{who} hasn't bid yet · entries close {When(status.UntilUnix)}", false, null);
+                $"{who} hasn't bid yet · entries close {When(status.UntilUnix)}", false, null, end);
         else if (status.Phase == LottoPhase.Results && bid is { Checked: false } b)
         {
             var district = HousingData.Get(b.DistrictId)?.Name.Replace("The ", "") ?? "?";
             alert = new Alert($"claim:{end}", "Lottery results are in",
                 $"{who}'s bid: {district} ward {b.Ward + 1} plot {b.Plot + 1}" + (b.LotteryNumber is { } n ? $" (number {n})" : "") +
-                $" · check by {When(status.UntilUnix)}", true, b);
+                $" · check by {When(status.UntilUnix)}", true, b, end);
         }
         return alert == null || dismissed.Contains(alert.Key) ? null : alert;
     }
@@ -92,13 +93,13 @@ public sealed class Reminders : IDisposable
     {
         var S = Theme.S;
         var viewport = ImGui.GetMainViewport();
-        ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, viewport.WorkSize.Y * 0.10f), ImGuiCond.FirstUseEver, new Vector2(0.5f, 0));
+        ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, viewport.WorkSize.Y * 0.10f), ImGuiCond.Appearing, new Vector2(0.5f, 0));
         Theme.PushStyle(false);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(18, 14) * S);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0);
         ImGui.PushStyleColor(ImGuiCol.WindowBg, Vector4.Zero);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize |
-                                       ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoScrollbar;
+                                       ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoSavedSettings;
         if (ImGui.Begin("##CozyHomeFinderAlert", flags))
         {
             var min = ImGui.GetWindowPos();
@@ -111,29 +112,46 @@ public sealed class Reminders : IDisposable
             using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push()) iconSize = ImGui.CalcTextSize(icon);
             var titleSize = Theme.Measure(Theme.Heading, alert.Title);
             var detailSize = Theme.Measure(Theme.Label, alert.Detail);
-            var textX = start.X + iconSize.X + 12 * S;
+            var pill = new Vector2(130, 34) * S;
+            var second = new Vector2(alert.Results ? 110 : 150, 34) * S;
+            var dismiss = new Vector2(110, 34) * S;
+            var gap = 10 * S;
+
+            // Each line is centered on the widest one: icon and title, the detail, then the buttons.
+            var titleRow = iconSize.X + gap + titleSize.X;
+            var buttonRow = pill.X + gap + second.X + gap + dismiss.X;
+            var width = Math.Max(Math.Max(titleRow, detailSize.X), buttonRow);
+            var titleX = start.X + (width - titleRow) / 2f;
             var d = ImGui.GetWindowDrawList();
             using (Plugin.PluginInterface.UiBuilder.IconFontHandle.Push())
-                d.AddText(start + new Vector2(0, (titleSize.Y - iconSize.Y) / 2f + 2 * S), Theme.U(Theme.Accent), icon);
-            Theme.TextAt(Theme.Heading, new Vector2(textX, start.Y), Theme.Text, alert.Title);
-            Theme.TextAt(Theme.Label, new Vector2(textX, start.Y + titleSize.Y + 3 * S), Theme.Muted, alert.Detail);
-            ImGui.Dummy(new Vector2(textX - start.X + Math.Max(titleSize.X, detailSize.X), titleSize.Y + detailSize.Y + 14 * S));
+                d.AddText(new Vector2(titleX, start.Y + (titleSize.Y - iconSize.Y) / 2f), Theme.U(Theme.Accent), icon);
+            Theme.TextAt(Theme.Heading, new Vector2(titleX + iconSize.X + gap, start.Y), Theme.Text, alert.Title);
+            Theme.TextAt(Theme.Label, new Vector2(start.X + (width - detailSize.X) / 2f, start.Y + titleSize.Y + 3 * S), Theme.Muted, alert.Detail);
+            ImGui.Dummy(new Vector2(width, titleSize.Y + detailSize.Y + 14 * S));
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (width - buttonRow) / 2f);
 
-            var pill = new Vector2(130, 34) * S;
             if (alert.Results && alert.Bid is { } bid)
             {
-                if (Theme.Pill("##alertgo", "Go check", pill)) plugin.SendGo(bid.AsPlot());
+                if (Theme.Pill("##alertgo", "Teleport", pill)) plugin.SendGo(bid.AsPlot());
                 if (ImGui.IsItemHovered()) Theme.Tooltip(plugin.DescribeGo(bid.AsPlot()));
-                ImGui.SameLine(0, 10 * S);
-                if (Ghost("##alertchecked", "Checked", new Vector2(110, 34) * S)) { plugin.Bids.MarkChecked(bid); current = null; }
+                ImGui.SameLine(0, gap);
+                if (Ghost("##alertchecked", "Checked", second)) { plugin.Bids.MarkChecked(bid); current = null; }
                 if (ImGui.IsItemHovered()) Theme.Tooltip("You've seen the result: stops this alert for this lottery");
             }
             else
             {
                 if (Theme.Pill("##alertopen", "See plots", pill)) plugin.OpenMain();
+                ImGui.SameLine(0, gap);
+                if (Ghost("##alertskip", "Skip this period", second))
+                {
+                    plugin.Config.SkippedPeriods[Plugin.PlayerState.ContentId] = alert.EntryEnd;
+                    plugin.Config.Save();
+                    current = null;
+                }
+                if (ImGui.IsItemHovered()) Theme.Tooltip("Nothing you like? No more reminders to bid on this character until the next entry period.");
             }
-            ImGui.SameLine(0, 10 * S);
-            if (Ghost("##alertdismiss", "Dismiss", new Vector2(110, 34) * S)) { dismissed.Add(alert.Key); current = null; }
+            ImGui.SameLine(0, gap);
+            if (Ghost("##alertdismiss", "Dismiss", dismiss)) { dismissed.Add(alert.Key); current = null; }
             if (ImGui.IsItemHovered()) Theme.Tooltip("Hide it until your next login");
         }
         ImGui.End();

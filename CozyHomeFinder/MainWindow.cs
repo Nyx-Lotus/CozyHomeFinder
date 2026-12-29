@@ -247,6 +247,19 @@ public sealed class MainWindow : Window, IDisposable
             }
             if (ImGui.IsItemHovered())
                 Theme.Tooltip("Remind me to bid and check results for a claim or refund on this character only.");
+            if (looking && !claimingNow && Config.SkipsPeriod(characterId, plugin.Bids.PeriodEnd()))
+            {
+                ImGui.SameLine(0, 14 * S);
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextColored(Theme.Muted, "Skipping this period");
+                ImGui.SameLine(0, 8 * S);
+                if (Theme.Tab("Undo", true, "undo-skip"))
+                {
+                    Config.SkippedPeriods.Remove(characterId);
+                    Config.Save();
+                }
+                if (ImGui.IsItemHovered()) Theme.Tooltip("Remind me to bid this period after all.");
+            }
         }
         DrawYourBids(paissa);
         DrawFilters();
@@ -441,7 +454,7 @@ public sealed class MainWindow : Window, IDisposable
             }
             var pill = new Vector2(100, 32) * S;
             ImGui.SetCursorScreenPos(pos + new Vector2(width - pill.X - 6 * S, (rowH - pill.Y) / 2f));
-            if (Theme.Pill($"gobid{bid.CharacterId}{bid.Key}", claimingNow ? "Check" : "Go", pill))
+            if (Theme.Pill($"gobid{bid.CharacterId}{bid.Key}", "Teleport", pill))
             {
                 selected = bid.Key;
                 plugin.SendGo(plot);

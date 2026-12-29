@@ -60,6 +60,12 @@ public sealed class Configuration : IPluginConfiguration
     public bool RemindersEnabled(ulong characterId) =>
         characterId != 0 && LotteryRemindersByCharacter.GetValueOrDefault(characterId, LotteryReminders);
 
+    /// <summary>Characters that skipped the bid reminder for one lottery period, with that entry period's end (Unix seconds).</summary>
+    public Dictionary<ulong, long> SkippedPeriods { get; set; } = new();
+
+    public bool SkipsPeriod(ulong characterId, long entryEnd) =>
+        SkippedPeriods.TryGetValue(characterId, out var skipped) && LotteryClock.SamePeriod(skipped, entryEnd);
+
     /// <summary>One known entry-period end per world (Unix seconds), so the period can be worked out with the list closed.</summary>
     public Dictionary<int, long> KnownEntryEnds { get; set; } = new();
 
